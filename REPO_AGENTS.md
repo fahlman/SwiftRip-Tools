@@ -10,48 +10,67 @@ GitHub repository is `fahlman/SwiftRip-Tools`. Read `README.md`,
   libdvdcss, and their runtime support for SwiftRip. The app consumes completed
   artifacts; it must not depend on Homebrew, MacPorts, or local runtime libraries.
 - `Scripts/` owns the build and packaging workflow; `Manifest/` owns package
-  URLs and checksums. `Source/`, `Build/`, `Artifacts/`, and `Packages/` contain
-  source workspaces or generated outputs; do not treat generated binaries as
-  source changes.
+  URLs and checksums. `Source/`, `Build/`, `Artifacts/`, `Packages/`, and
+  `PreparedToolUpdate/` contain source workspaces or generated outputs; do not
+  treat generated binaries as source changes.
 - Preserve exact upstream/fork revision checks and the app-relative libdvdcss
   loader patch. Verify the pins in the current scripts and manifests rather than
   treating a README version as proof of the revision being built.
-- Keep Apple Silicon and Intel packages distinct and checksum-pinned. Updates
-  must keep the consumer manifest, published assets, notices, and source offer
-  consistent.
+- Tools are built for Apple silicon (arm64) only. Intel was retired on
+  2026-09-26 (fahlman/AgentGuidelines#3). Published Intel packages stay in their
+  releases unchanged; `SOURCE_OFFER.md` lists the commit to rebuild each earlier
+  release from.
+- Keep packages checksum-pinned. Updates must keep the consumer manifest,
+  published assets, notices, and source offer consistent.
+- Package and release names are
+  `handbrake-<version>-libdvdcss-<version>-macos-<minimum macOS>`. Never replace
+  a published package file: SwiftRip pins packages by checksum.
 
 ## Existing commands
 
-- `Scripts/bootstrap-tools.zsh` verifies or restores the pinned artifacts and
-  can fall back to building; `--arch x86_64` selects Intel.
-- `Scripts/verify-swiftrip-tools.zsh` checks the generated artifacts, architecture,
-  linkage, and app-bundle loader path.
+- `Scripts/bootstrap-tools.zsh` verifies existing artifacts, else fetches the
+  pinned package, else builds. `--force` builds from source.
+- `Scripts/verify-swiftrip-tools.zsh` checks the generated artifacts, linkage,
+  and app-bundle loader path, and prints each binary's minimum macOS and SDK
+  without enforcing them. Its architecture check can pass the wrong binaries
+  (#12), so confirm with `lipo -archs`.
 - `Scripts/validate-repo.zsh` performs repository validation.
 - `Scripts/package-swiftrip-tools.zsh` packages completed builds;
   `Scripts/publish-swiftrip-tools.zsh` publishes them. Packaging or publication
-  is distinct from source validation.
-- Upstream monitoring and automatic update workflows can create source tags,
-  build packages, publish releases, and dispatch updates to SwiftRip. Read the
-  workflow before invoking it; it is not a read-only version check.
+  is distinct from source validation. The publish script replaces an existing
+  release file without asking (#11).
+- GitHub workflows:
+  - `CI` runs on pull requests and pushes to `main`: repository validation, then
+    a fetch and verification of the pinned package. It builds nothing.
+  - `Prepare Tool Update` is started by hand. It builds and uploads candidate
+    packages without publishing.
+  - `Upstream Updates` can create source tags, build packages, publish releases,
+    push to `main`, and dispatch updates to SwiftRip. It is not a read-only
+    version check. GitHub disabled it for inactivity (#14); re-enabling it needs
+    Ryan. Its release tags can record the previous tool pins (#13).
 - Follow `SECURITY.md` for private vulnerability reporting. Preserve the exact
   source and license trail for every published executable package.
 
 ## Toolchain and platforms
 
-Configuration inspected on 2026-09-25 in `Scripts/build-handbrakecli.zsh`
-and `Scripts/build-libdvdcss.zsh`. These build native upstream tools using
-shell/build-system wrappers; Swift compiler and language-mode requirements
-do not apply.
+These tools are native upstream code built by zsh and build-system wrappers.
+Moving the scripts to Swift, as the shared rules require, is #16.
 
-- Selected local tools: Xcode 27.0 (`27A266a`), Apple Clang 21.0.0
-  (`clang-2100.3.34.2`), macOS SDK 27.0. These are observations, not artifact pins.
-- SDK: the inspected scripts do not pin an SDK version. Record the SDK and
-  compiler actually selected for each artifact build.
-- Deployment target: the libdvdcss cross-build file explicitly sets macOS 13.0.
-  The HandBrakeCLI script does not specify an explicit minimum; inspect its
-  generated upstream configuration and the built artifact before reporting one.
-- Preserve both arm64 and x86_64 artifact contracts. Toolchain/deployment changes
-  belong in separate work, including any needed consumer compatibility updates.
+- Minimum macOS: 27.0, set once as `SWIFTRIP_TOOLS_MIN_MACOS` in
+  `Scripts/lib/common.zsh` and applied to HandBrakeCLI, its bundled libraries,
+  and libdvdcss. A package without `-macos-` in its name predates this minimum.
+- Architecture: arm64 only.
+- Swift language mode: not applicable; there are no Swift sources.
+- Compiler and SDK: the scripts pin neither. Record the Xcode, Apple Clang, and
+  SDK actually used for each artifact build.
+- Builds run on GitHub's `xcode-27` image (a public preview when adopted). On
+  2026-12-10 its default was Xcode 27.1 (`27A9275`), behind the newest release
+  (#15).
+- Local tools on 2026-12-10: Xcode 27.2 (`27B52`), Apple Clang 21.0.0
+  (`clang-2100.4.1.1`), macOS SDK 27.2. Xcode 27.2 was the newest release. This
+  Mac had no Meson, Ninja, CMake, NASM, or pkg-config, so it could not build the
+  tools.
 
-Follow the shared latest-stable policy where applicable; the local tool versions
-are a dated snapshot.
+Follow the shared latest-stable policy. Toolchain and deployment changes belong
+in separate work, including any needed consumer compatibility updates. Dated
+versions here are observations, not artifact pins.
