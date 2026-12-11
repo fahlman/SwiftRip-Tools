@@ -46,8 +46,12 @@ GitHub repository is `fahlman/SwiftRip-Tools`. Read `README.md`,
     packages without publishing.
   - `Upstream Updates` can create source tags, build packages, publish releases,
     push to `main`, and dispatch updates to SwiftRip. It is not a read-only
-    version check. GitHub disabled it for inactivity (#14); re-enabling it needs
-    Ryan. Its release tags can record the previous tool pins (#13).
+    version check. Never assume it is paused: on 2026-12-09 GitHub reported it
+    disabled for inactivity, and on 2026-12-10 it reported it active again
+    (#14). Check the live state with
+    `gh api repos/fahlman/SwiftRip-Tools/actions/workflows/upstream-updates.yml`.
+    Enabling, disabling, or running it needs Ryan's OK. Its release tags can
+    record the previous tool pins (#13).
 - Follow `SECURITY.md` for private vulnerability reporting. Preserve the exact
   source and license trail for every published executable package.
 
