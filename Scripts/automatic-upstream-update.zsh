@@ -23,8 +23,8 @@ usage() {
 Usage: Scripts/automatic-upstream-update.zsh --handbrake-version VERSION --libdvdcss-version VERSION
 
 Synchronize exact upstream source tags, build and package the Apple silicon
-tools, publish a SwiftRip-Tools GitHub release, update this repository's pins, and
-dispatch the exact tool revision to SwiftRip.
+tools, commit this repository's pins, publish a SwiftRip-Tools GitHub release
+tagged at that commit, then push the pins and dispatch that revision to SwiftRip.
 
 Required environment:
   SWIFTRIP_AUTOMATION_TOKEN  Token with write access to SwiftRip-Tools,
@@ -119,10 +119,12 @@ arguments = sys.argv[2:]
 if len(arguments) % 2:
     raise SystemExit("replace_text requires old/new pairs")
 
-text = path.read_text(encoding="utf-8")
+# Only current statements change. "Earlier Releases" records what was already
+# published.
+current, heading, history = path.read_text(encoding="utf-8").partition("\n## Earlier Releases\n")
 for index in range(0, len(arguments), 2):
-    text = text.replace(arguments[index], arguments[index + 1])
-path.write_text(text, encoding="utf-8")
+    current = current.replace(arguments[index], arguments[index + 1])
+path.write_text(current + heading + history, encoding="utf-8")
 PY
 }
 
@@ -149,6 +151,104 @@ echo "libdvdcss:  $LIBDVDCSS_VERSION"
 echo "Repository: $TOOLS_REPOSITORY"
 echo "App repo:   $SWIFTRIP_REPOSITORY"
 
+# Set once this run has created its draft. Everything after that acts on this ID,
+# because several releases can carry the same tag name.
+RELEASE_ID=""
+
+# Prints "ID<tab>isDraft" for each release with this tag name. The list includes
+# drafts, so an empty answer is a confirmed absence and a failed request is never
+# one.
+release_records() {
+    gh api --paginate "repos/$TOOLS_REPOSITORY/releases?per_page=100" \
+        --jq ".[] | select(.tag_name == \"$RELEASE_TAG\") | [.id, .draft] | @tsv"
+}
+
+# True when the one release at this API path is this run's release, in the given
+# draft state, holding exactly the package the manifest pins.
+release_matches() {
+    local release_path="$1"
+    local draft="$2"
+    local expected found
+
+    expected="$RELEASE_ID $RELEASE_TAG $draft"$'\n'"$(json_value "$ROOT_DIR/Manifest/swiftrip-tools.json" artifactName) sha256:$(json_value "$ROOT_DIR/Manifest/swiftrip-tools.json" sha256)"
+    found="$(gh api "repos/$TOOLS_REPOSITORY/releases/$release_path" \
+        --jq '"\(.id) \(.tag_name) \(.draft)", (.assets[] | "\(.name) \(.digest)")')" || return 1
+    [[ "$found" == "$expected" ]]
+}
+
+# Prints the commit a remote ref names, or nothing if it does not exist.
+remote_commit() {
+    local listing
+
+    listing="$(git -C "$ROOT_DIR" ls-remote origin "$1")" || return 1
+    print -r -- "${listing%%[[:space:]]*}"
+}
+
+# Releases and tags are never deleted or moved here. Report what exists so it
+# can be recovered by hand.
+stop_publishing() {
+    local records tag_commit state line
+
+    if ! records="$(release_records)"; then
+        state="unknown"
+    elif [[ -z "$records" ]]; then
+        state="absent"
+    elif [[ "$records" == *false* ]]; then
+        state="published"
+    else
+        state="draft"
+    fi
+    tag_commit="$(remote_commit "refs/tags/$RELEASE_TAG")" || tag_commit="unknown"
+
+    echo "ERROR: $1" >&2
+    echo "Release $RELEASE_TAG: $state. Its tag: ${tag_commit:-none}." >&2
+    if [[ "$state" == "draft" || "$state" == "published" ]]; then
+        for line in "${(f)records}"; do
+            echo "Release ID ${line%%$'\t'*}, draft: ${line#*$'\t'}" >&2
+        done
+    fi
+    if [[ -n "$RELEASE_ID" ]]; then
+        echo "This run created release ID $RELEASE_ID." >&2
+    fi
+    echo "Nothing was deleted or moved, and SwiftRip was not notified." >&2
+    case "$state" in
+        draft)
+            if [[ -z "$tag_commit" ]]; then
+                echo "To recover: delete the draft release, then run the update again." >&2
+            else
+                echo "To recover: confirm the tagged commit pins one draft's files, publish that draft by its ID, merge the tag into $TARGET_BRANCH, then notify SwiftRip." >&2
+            fi
+            ;;
+        published)
+            echo "To recover: confirm the tagged commit pins the published files, check that whatever else is on $TARGET_BRANCH does not change what was built, merge the tag into it, then notify SwiftRip." >&2
+            ;;
+        absent)
+            if [[ -n "$tag_commit" ]]; then
+                echo "To recover: this tag has no release, and release tags cannot be moved or deleted. Decide by hand." >&2
+            fi
+            ;;
+        unknown)
+            echo "To recover: check the release and tag on GitHub before running again." >&2
+            ;;
+    esac
+    exit 1
+}
+
+require_unpublished_release() {
+    local records tag_commit
+
+    if ! records="$(release_records)"; then
+        stop_publishing "Could not look up release $RELEASE_TAG."
+    fi
+    if ! tag_commit="$(remote_commit "refs/tags/$RELEASE_TAG")"; then
+        stop_publishing "Could not check for release tag $RELEASE_TAG."
+    fi
+    if [[ -n "$records" || -n "$tag_commit" ]]; then
+        stop_publishing "Release $RELEASE_TAG is not confirmed absent."
+    fi
+}
+
+require_unpublished_release
 SOURCE_METADATA="$WORK_DIR/source.env"
 SWIFTRIP_AUTOMATION_TOKEN="$AUTOMATION_TOKEN" \
     "$SYNC_SCRIPT" \
@@ -209,22 +309,6 @@ git -C "$ROOT_DIR" diff --check
 typeset -a package_paths
 package_paths=("$OUTPUT_DIR/Packages/"*.tar.gz)
 
-echo "Publishing SwiftRip-Tools release $RELEASE_TAG..."
-if gh release view "$RELEASE_TAG" --repo "$TOOLS_REPOSITORY" >/dev/null 2>&1; then
-    if [[ "${SWIFTRIP_RELEASE_ALLOW_CLOBBER:-0}" != "1" ]]; then
-        echo "ERROR: SwiftRip-Tools release already exists: $RELEASE_TAG" >&2
-        echo "Set SWIFTRIP_RELEASE_ALLOW_CLOBBER=1 only for an intentional rerun." >&2
-        exit 1
-    fi
-    gh release upload "$RELEASE_TAG" "${package_paths[@]}" --repo "$TOOLS_REPOSITORY" --clobber
-else
-    gh release create "$RELEASE_TAG" "${package_paths[@]}" \
-        --repo "$TOOLS_REPOSITORY" \
-        --target "$TARGET_BRANCH" \
-        --title "$RELEASE_TAG" \
-        --notes-file "$RELEASE_NOTES_PATH"
-fi
-
 echo "Committing updated SwiftRip-Tools pins..."
 git -C "$ROOT_DIR" add \
     Manifest/swiftrip-tools.json \
@@ -234,16 +318,86 @@ git -C "$ROOT_DIR" add \
     SOURCE_OFFER.md \
     THIRD_PARTY_NOTICES.md
 
+git -C "$ROOT_DIR" config user.name "SwiftRip upstream automation"
+git -C "$ROOT_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 if git -C "$ROOT_DIR" diff --cached --quiet; then
     echo "SwiftRip-Tools pins are already committed."
 else
-    git -C "$ROOT_DIR" config user.name "SwiftRip upstream automation"
-    git -C "$ROOT_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
     git -C "$ROOT_DIR" commit -m "Update HandBrake $HANDBRAKE_VERSION and libdvdcss $LIBDVDCSS_VERSION"
 fi
-
-git -C "$ROOT_DIR" push origin "HEAD:$TARGET_BRANCH"
 TOOLS_REVISION="$(git -C "$ROOT_DIR" rev-parse HEAD)"
+
+# The branch takes the new pins only after the release is verified, so it never
+# names a package that cannot be downloaded.
+require_unpublished_release
+git -C "$ROOT_DIR" fetch origin "$TARGET_BRANCH"
+if ! git -C "$ROOT_DIR" merge-base --is-ancestor FETCH_HEAD HEAD; then
+    echo "ERROR: $TARGET_BRANCH moved during the build. Nothing was published; run the update again." >&2
+    exit 1
+fi
+
+typeset -a packages
+packages=("${package_paths[@]}")
+if (( ${#packages} != 1 )); then
+    echo "ERROR: Expected one package, found ${#packages}." >&2
+    exit 1
+fi
+package="${packages[1]}"
+
+echo "Creating a draft of release $RELEASE_TAG..."
+if ! created="$(gh api --method POST "repos/$TOOLS_REPOSITORY/releases" \
+    -f tag_name="$RELEASE_TAG" \
+    -f name="$RELEASE_TAG" \
+    -F body=@"$RELEASE_NOTES_PATH" \
+    -F draft=true \
+    --jq '"\(.id) \(.upload_url)"')"; then
+    stop_publishing "Could not create the draft release."
+fi
+RELEASE_ID="${created%% *}"
+upload_url="${created#* }"
+upload_url="${upload_url%%\{*}"
+if ! gh api --method POST "$upload_url?name=${package:t}" \
+    -H "Content-Type: application/gzip" \
+    --input "$package" >/dev/null; then
+    stop_publishing "Could not upload the package to the draft release."
+fi
+if ! release_matches "$RELEASE_ID" true; then
+    stop_publishing "The draft release does not hold the package the manifest pins."
+fi
+if ! records="$(release_records)"; then
+    stop_publishing "Could not look up release $RELEASE_TAG."
+fi
+for line in "${(f)records}"; do
+    if [[ -n "$line" && "${line%%$'\t'*}" != "$RELEASE_ID" ]]; then
+        stop_publishing "Another release also uses the tag name $RELEASE_TAG."
+    fi
+done
+
+# Creating the tag fails if someone else already has, and GitHub would otherwise
+# publish at their commit.
+if ! git -C "$ROOT_DIR" push origin "${TOOLS_REVISION}:refs/tags/${RELEASE_TAG}"; then
+    stop_publishing "Could not create tag $RELEASE_TAG at $TOOLS_REVISION."
+fi
+
+echo "Publishing SwiftRip-Tools release $RELEASE_TAG at $TOOLS_REVISION..."
+if ! gh api --method PATCH "repos/$TOOLS_REPOSITORY/releases/$RELEASE_ID" \
+    -f tag_name="$RELEASE_TAG" \
+    -F draft=false >/dev/null; then
+    echo "Publishing reported an error; checking the release." >&2
+fi
+# The public release for the tag must be this run's release, with its package.
+if ! release_matches "tags/$RELEASE_TAG" false \
+    || [[ "$(remote_commit "refs/tags/$RELEASE_TAG")" != "$TOOLS_REVISION" ]]; then
+    stop_publishing "Could not verify the published release."
+fi
+
+# Anything else that reached the branch could change what these pins mean, so it
+# is reconciled by hand. A push whose response was lost has already landed.
+if ! git -C "$ROOT_DIR" push origin "HEAD:$TARGET_BRANCH"; then
+    if [[ "$(remote_commit "refs/heads/$TARGET_BRANCH")" != "$TOOLS_REVISION" ]]; then
+        stop_publishing "The release is published, but $TARGET_BRANCH did not take its pins."
+    fi
+fi
 
 echo "Dispatching tool update to SwiftRip at $TOOLS_REVISION..."
 /usr/bin/python3 - "$SWIFTRIP_REPOSITORY" "$TOOLS_REVISION" "$PACKAGE_VERSION" "$RELEASE_TAG" "$HANDBRAKE_VERSION" "$handbrake_tag" "$handbrake_commit" "$LIBDVDCSS_VERSION" "$libdvdcss_tag" "$libdvdcss_commit" <<'PY' | gh api --method POST "repos/$SWIFTRIP_REPOSITORY/dispatches" --input -

@@ -85,6 +85,20 @@ resolve_tag_commit() {
     print -r -- "$commit"
 }
 
+# A caller that already recorded a source commit must build that commit.
+require_supplied_commit() {
+    local label="$1"
+    local supplied="$2"
+    local resolved="$3"
+
+    if [[ -n "$supplied" && "$supplied" != "$resolved" ]]; then
+        echo "ERROR: $label source tag does not match the supplied commit." >&2
+        echo "Supplied: $supplied" >&2
+        echo "Resolved: $resolved" >&2
+        exit 1
+    fi
+}
+
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --handbrake-version)
@@ -182,6 +196,7 @@ if [[ -z "$HANDBRAKE_SWIFTRIP_COMMIT" ]]; then
     exit 1
 fi
 
+require_supplied_commit HandBrake "${SWIFTRIP_HANDBRAKE_SWIFTRIP_COMMIT:-}" "$HANDBRAKE_SWIFTRIP_COMMIT"
 echo "HandBrake fork commit: $HANDBRAKE_SWIFTRIP_COMMIT"
 
 LIBDVDCSS_SWIFTRIP_COMMIT="$(resolve_tag_commit "$LIBDVDCSS_SWIFTRIP_REPOSITORY_URL" "$LIBDVDCSS_SWIFTRIP_TAG")"
@@ -191,6 +206,7 @@ if [[ -z "$LIBDVDCSS_SWIFTRIP_COMMIT" ]]; then
     exit 1
 fi
 
+require_supplied_commit libdvdcss "${SWIFTRIP_LIBDVDCSS_SWIFTRIP_COMMIT:-}" "$LIBDVDCSS_SWIFTRIP_COMMIT"
 echo "libdvdcss fork commit: $LIBDVDCSS_SWIFTRIP_COMMIT"
 
 rm -rf "$OUTPUT_DIR"
@@ -308,9 +324,9 @@ cat > "$summary_path" <<EOF
 
 ## Automated Release Flow
 
-The automatic upstream workflow publishes the candidate package release,
-commits the generated manifests and source pins to SwiftRip-Tools, and sends
-the exact tool revision to SwiftRip for its next release tag.
+The automatic upstream workflow commits the generated manifests and source
+pins, publishes the package release tagged at that commit, pushes it to
+SwiftRip-Tools, and sends that revision to SwiftRip for its next release tag.
 EOF
 
 echo ""

@@ -35,13 +35,17 @@ GitHub repository is `fahlman/SwiftRip-Tools`. Read `README.md`,
   without enforcing them. Its architecture check can pass the wrong binaries
   (#12), so confirm with `lipo -archs`.
 - `Scripts/validate-repo.zsh` performs repository validation.
+- `swift -swift-version 6 Scripts/test-automatic-update.swift` tests the
+  automatic publisher's commit and release order with a fake `gh`; it publishes
+  nothing.
 - `Scripts/package-swiftrip-tools.zsh` packages completed builds;
   `Scripts/publish-swiftrip-tools.zsh` publishes them. Packaging or publication
   is distinct from source validation. The publish script replaces an existing
   release file without asking (#11).
 - GitHub workflows:
   - `CI` runs on pull requests and pushes to `main`: repository validation, then
-    a fetch and verification of the pinned package. It builds nothing.
+    a fetch and verification of the pinned package and the release-order test. It
+    builds no tools.
   - `Prepare Tool Update` is started by hand. It builds and uploads candidate
     packages without publishing.
   - `Upstream Updates` can create source tags, build packages, publish releases,
@@ -50,8 +54,10 @@ GitHub repository is `fahlman/SwiftRip-Tools`. Read `README.md`,
     disabled for inactivity, and on 2026-12-10 it reported it active again
     (#14). Check the live state with
     `gh api repos/fahlman/SwiftRip-Tools/actions/workflows/upstream-updates.yml`.
-    Enabling, disabling, or running it needs Ryan's OK. Its release tags can
-    record the previous tool pins (#13).
+    Enabling, disabling, or running it needs Ryan's OK. It tags the
+    commit that records the pins, and pushes it to `main` only after the
+    release is verified. Release tags created before this change
+    can record the previous tool pins; do not move them.
 - Follow `SECURITY.md` for private vulnerability reporting. Preserve the exact
   source and license trail for every published executable package.
 
@@ -64,7 +70,8 @@ Moving the scripts to Swift, as the shared rules require, is #16.
   `Scripts/lib/common.zsh` and applied to HandBrakeCLI, its bundled libraries,
   and libdvdcss. A package without `-macos-` in its name predates this minimum.
 - Architecture: arm64 only.
-- Swift language mode: not applicable; there are no Swift sources.
+- Swift language mode: the native tools have no Swift sources. Test scripts in
+  `Scripts/` run in the Swift 6 language mode.
 - Compiler and SDK: the scripts pin neither. Record the Xcode, Apple Clang, and
   SDK actually used for each artifact build.
 - Builds run on GitHub's `xcode-27` image (a public preview when adopted). On
