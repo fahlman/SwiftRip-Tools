@@ -45,43 +45,101 @@ print -r -- "{\\"version\\":\\"$version\\",\\"artifactName\\":\\"fake.tar.gz\\",
 print -r -- "notes" > "$output/ReleaseNotes/$version.md"
 """
 
-// $FAKE_GH holds the fake release and the switches that make calls misbehave.
+// $FAKE_GH holds one folder per fake release, named by its ID, and the switches
+// that make calls misbehave. The run under test creates release 101.
 let fakeGitHub = """
 #!/bin/zsh
+setopt null_glob
 print -r -- "$*" >> "$FAKE_GH/log"
 on() { [[ -f "$FAKE_GH/$1" ]] }
 origin() { git --git-dir="$FAKE_ORIGIN" "$@" }
-move_main() {
-    origin update-ref refs/heads/main "$(origin commit-tree 'main^{tree}' -p main -m Meanwhile)"
+add_release() {
+    mkdir -p "$FAKE_GH/releases/$1"
+    print -rn -- "$2" > "$FAKE_GH/releases/$1/tag"
+    print -rn -- "$3" > "$FAKE_GH/releases/$1/draft"
+    : > "$FAKE_GH/releases/$1/assets"
 }
-case "$1 $2" in
-    "api --paginate")
-        on fail-lookup && exit 1
-        on release || exit 0
-        if [[ "$5" == *.draft ]]; then
-            [[ "$(<"$FAKE_GH/release")" == draft ]] && print true || print false
-        else
-            cat "$FAKE_GH/assets"
-        fi ;;
-    "release create")
-        on fail-upload && exit 1
-        tag=$3
+tag_of() { print -r -- "$(<"$FAKE_GH/releases/$1/tag")" }
+draft_of() { print -r -- "$(<"$FAKE_GH/releases/$1/draft")" }
+show() {
+    print -r -- "$1 $(tag_of $1) $(draft_of $1)"
+    cat "$FAKE_GH/releases/$1/assets"
+}
+# Changes a shared build setting on main, as another author might.
+move_main() {
+    local copy="$FAKE_GH/copy"
+    git clone --quiet "$FAKE_ORIGIN" "$copy"
+    sed -i '' 's/^SWIFTRIP_TOOLS_MIN_MACOS=.*/SWIFTRIP_TOOLS_MIN_MACOS="28.0"/' "$copy/Scripts/lib/common.zsh"
+    git -C "$copy" commit --quiet -a -m "Raise the minimum macOS"
+    git -C "$copy" push --quiet origin main
+}
+
+[[ "$1" == api ]] || exit 64
+shift
+method=GET
+if [[ "$1" == --method ]]; then method=$2; shift 2; fi
+if [[ "$1" == --paginate ]]; then
+    on fail-lookup && exit 1
+    wanted="${4#*.tag_name == \\"}"
+    wanted="${wanted%%\\"*}"
+    for folder in "$FAKE_GH"/releases/*(/); do
+        id="${folder:t}"
+        [[ "$(tag_of $id)" == "$wanted" ]] && print -r -- "$id"$'\\t'"$(draft_of $id)"
+    done
+    exit 0
+fi
+url=$1
+shift
+case "$method $url" in
+    "POST repos/fahlman/SwiftRip/dispatches") cat > "$FAKE_GH/dispatch.json" ;;
+    "POST repos/"*"/releases")
+        on fail-create && exit 1
         for argument in "$@"; do
-            [[ $argument == *.tar.gz ]] && print -r -- "${argument:t} sha256:$(shasum -a 256 "$argument" | awk '{print $1}')" > "$FAKE_GH/assets"
+            [[ $argument == tag_name=* ]] && tag="${argument#tag_name=}"
         done
-        print draft > "$FAKE_GH/release"
+        add_release 101 "$tag" true
+        on second-draft && add_release 202 "$tag" true
         on late-tag && origin tag "$tag" main
-        on fail-upload-keeping-draft && exit 1
-        exit 0 ;;
-    "release edit")
+        print -r -- "101 https://uploads.test/releases/101/assets{?name,label}" ;;
+    "POST https://uploads.test/"*)
+        on fail-upload && exit 1
+        while (( $# )); do [[ $1 == --input ]] && file=$2; shift; done
+        sha="$(shasum -a 256 "$file" | awk '{print $1}')"
+        on wrong-digest && sha=0000
+        on no-asset && exit 0
+        print -r -- "${url##*name=} sha256:$sha" > "$FAKE_GH/releases/101/assets" ;;
+    "PATCH repos/"*)
         on fail-publish && exit 1
-        print published > "$FAKE_GH/release"
+        id="${url##*/}"
+        print -rn -- false > "$FAKE_GH/releases/$id/draft"
+        if on rival-publishes; then
+            add_release 050 "$(tag_of $id)" false
+            print -r -- "fake.tar.gz sha256:0000" > "$FAKE_GH/releases/050/assets"
+        fi
         on move-main && move_main
         on lose-response && exit 1
         exit 0 ;;
-    "api --method") cat > "$FAKE_GH/dispatch.json" ;;
+    "GET repos/"*"/releases/tags/"*)
+        for folder in "$FAKE_GH"/releases/*(/); do
+            id="${folder:t}"
+            if [[ "$(tag_of $id)" == "${url##*/}" && "$(draft_of $id)" == false ]]; then
+                show $id
+                exit 0
+            fi
+        done
+        exit 1 ;;
+    "GET repos/"*"/releases/"*) show "${url##*/}" ;;
     *) exit 64 ;;
 esac
+"""
+
+// Makes a push succeed on the server while reporting failure.
+let fakeGit = """
+#!/bin/zsh
+/usr/bin/git "$@"
+result=$?
+[[ -f "$FAKE_GH/lose-push" && "$*" == *"push origin HEAD:main" ]] && exit 1
+exit $result
 """
 
 struct Result {
@@ -160,6 +218,7 @@ struct Sandbox {
         try write(fakeSync, to: work.appending(path: "Scripts/sync-upstream-sources.zsh"), executable: true)
         try write(fakePrepare, to: work.appending(path: "Scripts/prepare-tool-update.zsh"), executable: true)
         try write(fakeGitHub, to: fake.appending(path: "gh"), executable: true)
+        try write(fakeGit, to: fake.appending(path: "git"), executable: true)
 
         try git("init", "--quiet", "--bare", "--initial-branch=main", origin.path, in: root)
         try git("init", "--quiet", "--initial-branch=main", in: work)
@@ -204,8 +263,10 @@ struct Sandbox {
     func contents(_ name: String) -> String {
         (try? String(contentsOf: fake.appending(path: name), encoding: .utf8)) ?? ""
     }
-    var release: String { contents("release").trimmingCharacters(in: .whitespacesAndNewlines) }
-    var uploads: Int { contents("log").split(separator: "\n").filter { $0.hasPrefix("release create") }.count }
+    /// "true" while release `id` is a draft, "false" once published, empty if absent.
+    func draft(_ id: Int = 101) -> String { contents("releases/\(id)/draft") }
+    var uploads: Int { contents("log").split(separator: "\n").filter { $0.contains("https://uploads.test/") }.count }
+    var publications: Int { contents("log").split(separator: "\n").filter { $0.contains("--method PATCH") }.count }
     var dispatched: Bool { !contents("dispatch.json").isEmpty }
 }
 
@@ -237,11 +298,11 @@ try test("the release, branch, and notification share one recorded commit") { sa
     let tagged = try sandbox.tagCommit()
     let head = try sandbox.head()
     expect(tagged == head, "the tag names the pushed commit", result)
-    expect(sandbox.release == "published", "the release is published", result)
+    expect(sandbox.draft() == "false", "the release is published", result)
     expect(sandbox.contents("dispatch.json").contains(tagged), "SwiftRip receives the tagged commit", result)
 
     let manifest = try sandbox.file("Manifest/swiftrip-tools.json", at: tagged)
-    let sha = sandbox.contents("assets").split(separator: ":").last!.trimmingCharacters(in: .whitespacesAndNewlines)
+    let sha = sandbox.contents("releases/101/assets").split(separator: ":").last!.trimmingCharacters(in: .whitespacesAndNewlines)
     expect(manifest.contains(releaseTag) && manifest.contains(sha), "the manifest pins the uploaded package", result)
     let handbrake = try sandbox.file("Scripts/build-handbrakecli.zsh", at: tagged)
     let libdvdcss = try sandbox.file("Scripts/build-libdvdcss.zsh", at: tagged)
@@ -252,27 +313,58 @@ try test("the release, branch, and notification share one recorded commit") { sa
     expect(earlierReleases(offer) == earlierReleases(original), "earlier releases are not rewritten", result)
 }
 
-try test("a failed upload changes nothing, and the next run succeeds") { sandbox in
-    try sandbox.set("fail-upload")
+try test("a release that cannot be created changes nothing, and the next run succeeds") { sandbox in
+    try sandbox.set("fail-create")
     let head = try sandbox.head()
     let result = try sandbox.publish()
     try expectStopped(sandbox, result, head: head)
     let tag = try sandbox.tagCommit()
-    expect(sandbox.uploads == 1 && tag.isEmpty, "the upload was tried and no tag exists", result)
-    try sandbox.clear("fail-upload")
+    expect(sandbox.draft().isEmpty && tag.isEmpty, "no release or tag exists", result)
+    try sandbox.clear("fail-create")
     let retry = try sandbox.publishFromFreshCheckout()
     expect(retry.status == 0 && sandbox.dispatched, "the retry publishes", retry)
 }
 
-try test("a surviving draft is kept and reported") { sandbox in
-    try sandbox.set("fail-upload-keeping-draft")
+try test("a draft left by a failed upload is kept and reported") { sandbox in
+    try sandbox.set("fail-upload")
     let head = try sandbox.head()
     let result = try sandbox.publish()
     try expectStopped(sandbox, result, head: head)
     let retry = try sandbox.publishFromFreshCheckout()
     try expectStopped(sandbox, retry, head: head)
-    expect(sandbox.uploads == 1 && sandbox.release == "draft", "the draft is left alone", retry)
-    expect(retry.output.contains("delete the draft release"), "recovery is explained", retry)
+    let tag = try sandbox.tagCommit()
+    expect(sandbox.uploads == 1 && sandbox.draft() == "true" && tag.isEmpty, "the draft is left alone", retry)
+    expect(retry.output.contains("delete the draft release") && retry.output.contains("Release ID 101"),
+           "recovery names the draft", retry)
+}
+
+for fault in ["wrong-digest", "no-asset"] {
+    try test("a draft with \(fault) is never published") { sandbox in
+        try sandbox.set(fault)
+        let head = try sandbox.head()
+        let result = try sandbox.publish()
+        try expectStopped(sandbox, result, head: head)
+        let tag = try sandbox.tagCommit()
+        expect(tag.isEmpty && sandbox.publications == 0, "nothing is tagged or published", result)
+    }
+}
+
+try test("a second draft with the same tag name stops publication") { sandbox in
+    try sandbox.set("second-draft")
+    let head = try sandbox.head()
+    let result = try sandbox.publish()
+    try expectStopped(sandbox, result, head: head)
+    expect(sandbox.publications == 0 && sandbox.draft(202) == "true", "neither draft is published", result)
+    expect(result.output.contains("Release ID 101") && result.output.contains("Release ID 202"),
+           "both are identified", result)
+}
+
+try test("another published release for the tag is not mistaken for this one") { sandbox in
+    try sandbox.set("rival-publishes")
+    let head = try sandbox.head()
+    let result = try sandbox.publish()
+    try expectStopped(sandbox, result, head: head)
+    expect(result.output.contains("This run created release ID 101"), "this run's release is identified", result)
 }
 
 try test("a failed lookup is not treated as absence") { sandbox in
@@ -301,8 +393,8 @@ try test("a failed publish keeps the pins off the branch") { sandbox in
     let retry = try sandbox.publishFromFreshCheckout()
     try expectStopped(sandbox, retry, head: head)
     let after = try sandbox.tagCommit()
-    expect(!tagged.isEmpty && after == tagged && sandbox.release == "draft", "the draft and tag are left alone", retry)
-    expect(retry.output.contains("publish the draft"), "recovery is explained", retry)
+    expect(!tagged.isEmpty && after == tagged && sandbox.draft() == "true", "the draft and tag are left alone", retry)
+    expect(retry.output.contains("publish that draft"), "recovery is explained", retry)
 }
 
 try test("a tag that appears after the last check blocks publication") { sandbox in
@@ -311,7 +403,7 @@ try test("a tag that appears after the last check blocks publication") { sandbox
     let result = try sandbox.publish()
     try expectStopped(sandbox, result, head: head)
     let tag = try sandbox.tagCommit()
-    expect(tag == head && sandbox.release == "draft", "the tag is unmoved and nothing is published", result)
+    expect(tag == head && sandbox.draft() == "true", "the tag is unmoved and nothing is published", result)
 }
 
 try test("a branch that moved during the build stops before publishing") { sandbox in
@@ -324,14 +416,24 @@ try test("a branch that moved during the build stops before publishing") { sandb
     expect(sandbox.uploads == 0, "nothing is uploaded", result)
 }
 
-try test("a branch that moves during publication is merged") { sandbox in
+try test("a branch that changes during publication is left for a person") { sandbox in
     try sandbox.set("move-main")
+    let result = try sandbox.publish()
+    expect(result.status != 0 && !sandbox.dispatched, "nothing is sent to SwiftRip", result)
+    let head = try sandbox.head()
+    let tagged = try sandbox.tagCommit()
+    let subject = try git("log", "-1", "--format=%s", "main", in: sandbox.origin)
+    expect(subject == "Raise the minimum macOS" && head != tagged, "the branch is untouched", result)
+    expect(sandbox.draft() == "false" && !tagged.isEmpty, "the verified release and tag remain", result)
+}
+
+try test("a branch push whose response is lost is recognized") { sandbox in
+    try sandbox.set("lose-push")
     let result = try sandbox.publish()
     expect(result.status == 0 && sandbox.dispatched, "publishing completes", result)
     let tagged = try sandbox.tagCommit()
-    let history = try git("log", "--format=%H %s", "main", in: sandbox.origin)
-    expect(history.contains(tagged) && history.contains("Meanwhile"), "the branch holds both", result)
-    expect(sandbox.contents("dispatch.json").contains(tagged), "SwiftRip receives the tagged commit", result)
+    let head = try sandbox.head()
+    expect(tagged == head, "the branch holds the tagged commit", result)
 }
 
 try test("an existing release tag is never reused") { sandbox in

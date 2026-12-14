@@ -9,6 +9,11 @@ permissions:
   contents: write
   issues: write
 
+# One publisher at a time. A second run waits instead of creating the same release.
+concurrency:
+  group: upstream-updates
+  cancel-in-progress: false
+
 jobs:
   check:
     name: Check Upstream Components

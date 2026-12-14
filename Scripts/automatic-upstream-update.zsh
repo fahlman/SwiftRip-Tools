@@ -151,64 +151,76 @@ echo "libdvdcss:  $LIBDVDCSS_VERSION"
 echo "Repository: $TOOLS_REPOSITORY"
 echo "App repo:   $SWIFTRIP_REPOSITORY"
 
-# Prints absent, draft, published, or unknown. The list includes drafts, so an
-# empty answer is a confirmed absence and a failed request is never one.
-release_state() {
-    local drafts
+# Set once this run has created its draft. Everything after that acts on this ID,
+# because several releases can carry the same tag name.
+RELEASE_ID=""
 
-    if ! drafts="$(release_query '.draft')"; then
-        print -r -- "unknown"
-    elif [[ -z "$drafts" ]]; then
-        print -r -- "absent"
-    elif [[ "$drafts" == *false* ]]; then
-        print -r -- "published"
-    else
-        print -r -- "draft"
-    fi
-}
-
-release_query() {
+# Prints "ID<tab>isDraft" for each release with this tag name. The list includes
+# drafts, so an empty answer is a confirmed absence and a failed request is never
+# one.
+release_records() {
     gh api --paginate "repos/$TOOLS_REPOSITORY/releases?per_page=100" \
-        --jq ".[] | select(.tag_name == \"$RELEASE_TAG\") | $1"
+        --jq ".[] | select(.tag_name == \"$RELEASE_TAG\") | [.id, .draft] | @tsv"
 }
 
-release_has_package() {
-    local expected assets
+# True when the one release at this API path is this run's release, in the given
+# draft state, holding exactly the package the manifest pins.
+release_matches() {
+    local release_path="$1"
+    local draft="$2"
+    local expected found
 
-    expected="$(json_value "$ROOT_DIR/Manifest/swiftrip-tools.json" artifactName) sha256:$(json_value "$ROOT_DIR/Manifest/swiftrip-tools.json" sha256)"
-    assets="$(release_query '.assets[] | .name + " " + .digest')" || return 1
-    [[ $'\n'"$assets"$'\n' == *$'\n'"$expected"$'\n'* ]]
+    expected="$RELEASE_ID $RELEASE_TAG $draft"$'\n'"$(json_value "$ROOT_DIR/Manifest/swiftrip-tools.json" artifactName) sha256:$(json_value "$ROOT_DIR/Manifest/swiftrip-tools.json" sha256)"
+    found="$(gh api "repos/$TOOLS_REPOSITORY/releases/$release_path" \
+        --jq '"\(.id) \(.tag_name) \(.draft)", (.assets[] | "\(.name) \(.digest)")')" || return 1
+    [[ "$found" == "$expected" ]]
 }
 
-# Prints the commit the remote release tag names, or nothing if there is no tag.
-remote_tag_commit() {
+# Prints the commit a remote ref names, or nothing if it does not exist.
+remote_commit() {
     local listing
 
-    listing="$(git -C "$ROOT_DIR" ls-remote --tags origin "refs/tags/$RELEASE_TAG")" || return 1
+    listing="$(git -C "$ROOT_DIR" ls-remote origin "$1")" || return 1
     print -r -- "${listing%%[[:space:]]*}"
 }
 
 # Releases and tags are never deleted or moved here. Report what exists so it
 # can be recovered by hand.
 stop_publishing() {
-    local state tag_commit
+    local records tag_commit state line
 
-    state="$(release_state)"
-    tag_commit="$(remote_tag_commit)" || tag_commit="unknown"
+    if ! records="$(release_records)"; then
+        state="unknown"
+    elif [[ -z "$records" ]]; then
+        state="absent"
+    elif [[ "$records" == *false* ]]; then
+        state="published"
+    else
+        state="draft"
+    fi
+    tag_commit="$(remote_commit "refs/tags/$RELEASE_TAG")" || tag_commit="unknown"
 
     echo "ERROR: $1" >&2
     echo "Release $RELEASE_TAG: $state. Its tag: ${tag_commit:-none}." >&2
+    if [[ "$state" == "draft" || "$state" == "published" ]]; then
+        for line in "${(f)records}"; do
+            echo "Release ID ${line%%$'\t'*}, draft: ${line#*$'\t'}" >&2
+        done
+    fi
+    if [[ -n "$RELEASE_ID" ]]; then
+        echo "This run created release ID $RELEASE_ID." >&2
+    fi
     echo "Nothing was deleted or moved, and SwiftRip was not notified." >&2
     case "$state" in
         draft)
             if [[ -z "$tag_commit" ]]; then
                 echo "To recover: delete the draft release, then run the update again." >&2
             else
-                echo "To recover: confirm the tagged commit pins the draft's files, publish the draft, merge the tag into $TARGET_BRANCH, then notify SwiftRip." >&2
+                echo "To recover: confirm the tagged commit pins one draft's files, publish that draft by its ID, merge the tag into $TARGET_BRANCH, then notify SwiftRip." >&2
             fi
             ;;
         published)
-            echo "To recover: confirm the tagged commit pins the release's files, merge the tag into $TARGET_BRANCH, then notify SwiftRip." >&2
+            echo "To recover: confirm the tagged commit pins the published files, check that whatever else is on $TARGET_BRANCH does not change what was built, merge the tag into it, then notify SwiftRip." >&2
             ;;
         absent)
             if [[ -n "$tag_commit" ]]; then
@@ -223,13 +235,15 @@ stop_publishing() {
 }
 
 require_unpublished_release() {
-    local state tag_commit
+    local records tag_commit
 
-    state="$(release_state)"
-    if ! tag_commit="$(remote_tag_commit)"; then
+    if ! records="$(release_records)"; then
+        stop_publishing "Could not look up release $RELEASE_TAG."
+    fi
+    if ! tag_commit="$(remote_commit "refs/tags/$RELEASE_TAG")"; then
         stop_publishing "Could not check for release tag $RELEASE_TAG."
     fi
-    if [[ "$state" != "absent" || -n "$tag_commit" ]]; then
+    if [[ -n "$records" || -n "$tag_commit" ]]; then
         stop_publishing "Release $RELEASE_TAG is not confirmed absent."
     fi
 }
@@ -322,17 +336,42 @@ if ! git -C "$ROOT_DIR" merge-base --is-ancestor FETCH_HEAD HEAD; then
     exit 1
 fi
 
-echo "Uploading a draft of release $RELEASE_TAG..."
-if ! gh release create "$RELEASE_TAG" "${package_paths[@]}" \
-    --repo "$TOOLS_REPOSITORY" \
-    --draft \
-    --title "$RELEASE_TAG" \
-    --notes-file "$RELEASE_NOTES_PATH"; then
-    stop_publishing "Could not upload the draft release."
+typeset -a packages
+packages=("${package_paths[@]}")
+if (( ${#packages} != 1 )); then
+    echo "ERROR: Expected one package, found ${#packages}." >&2
+    exit 1
 fi
-if ! release_has_package; then
+package="${packages[1]}"
+
+echo "Creating a draft of release $RELEASE_TAG..."
+if ! created="$(gh api --method POST "repos/$TOOLS_REPOSITORY/releases" \
+    -f tag_name="$RELEASE_TAG" \
+    -f name="$RELEASE_TAG" \
+    -F body=@"$RELEASE_NOTES_PATH" \
+    -F draft=true \
+    --jq '"\(.id) \(.upload_url)"')"; then
+    stop_publishing "Could not create the draft release."
+fi
+RELEASE_ID="${created%% *}"
+upload_url="${created#* }"
+upload_url="${upload_url%%\{*}"
+if ! gh api --method POST "$upload_url?name=${package:t}" \
+    -H "Content-Type: application/gzip" \
+    --input "$package" >/dev/null; then
+    stop_publishing "Could not upload the package to the draft release."
+fi
+if ! release_matches "$RELEASE_ID" true; then
     stop_publishing "The draft release does not hold the package the manifest pins."
 fi
+if ! records="$(release_records)"; then
+    stop_publishing "Could not look up release $RELEASE_TAG."
+fi
+for line in "${(f)records}"; do
+    if [[ -n "$line" && "${line%%$'\t'*}" != "$RELEASE_ID" ]]; then
+        stop_publishing "Another release also uses the tag name $RELEASE_TAG."
+    fi
+done
 
 # Creating the tag fails if someone else already has, and GitHub would otherwise
 # publish at their commit.
@@ -341,20 +380,22 @@ if ! git -C "$ROOT_DIR" push origin "${TOOLS_REVISION}:refs/tags/${RELEASE_TAG}"
 fi
 
 echo "Publishing SwiftRip-Tools release $RELEASE_TAG at $TOOLS_REVISION..."
-if ! gh release edit "$RELEASE_TAG" --repo "$TOOLS_REPOSITORY" --draft=false; then
+if ! gh api --method PATCH "repos/$TOOLS_REPOSITORY/releases/$RELEASE_ID" \
+    -f tag_name="$RELEASE_TAG" \
+    -F draft=false >/dev/null; then
     echo "Publishing reported an error; checking the release." >&2
 fi
-if [[ "$(release_state)" != "published" \
-    || "$(remote_tag_commit)" != "$TOOLS_REVISION" ]] \
-    || ! release_has_package; then
+# The public release for the tag must be this run's release, with its package.
+if ! release_matches "tags/$RELEASE_TAG" false \
+    || [[ "$(remote_commit "refs/tags/$RELEASE_TAG")" != "$TOOLS_REVISION" ]]; then
     stop_publishing "Could not verify the published release."
 fi
 
+# Anything else that reached the branch could change what these pins mean, so it
+# is reconciled by hand. A push whose response was lost has already landed.
 if ! git -C "$ROOT_DIR" push origin "HEAD:$TARGET_BRANCH"; then
-    if ! { git -C "$ROOT_DIR" fetch origin "$TARGET_BRANCH" \
-        && git -C "$ROOT_DIR" merge --no-edit FETCH_HEAD \
-        && git -C "$ROOT_DIR" push origin "HEAD:$TARGET_BRANCH"; }; then
-        stop_publishing "The release is published, but $TARGET_BRANCH could not take its pins."
+    if [[ "$(remote_commit "refs/heads/$TARGET_BRANCH")" != "$TOOLS_REVISION" ]]; then
+        stop_publishing "The release is published, but $TARGET_BRANCH did not take its pins."
     fi
 fi
 
