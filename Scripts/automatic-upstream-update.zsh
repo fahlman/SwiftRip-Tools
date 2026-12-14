@@ -336,7 +336,7 @@ fi
 
 # Creating the tag fails if someone else already has, and GitHub would otherwise
 # publish at their commit.
-if ! git -C "$ROOT_DIR" push origin "$TOOLS_REVISION:refs/tags/$RELEASE_TAG"; then
+if ! git -C "$ROOT_DIR" push origin "${TOOLS_REVISION}:refs/tags/${RELEASE_TAG}"; then
     stop_publishing "Could not create tag $RELEASE_TAG at $TOOLS_REVISION."
 fi
 
