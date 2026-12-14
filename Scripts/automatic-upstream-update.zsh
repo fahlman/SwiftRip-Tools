@@ -23,8 +23,8 @@ usage() {
 Usage: Scripts/automatic-upstream-update.zsh --handbrake-version VERSION --libdvdcss-version VERSION
 
 Synchronize exact upstream source tags, build and package the Apple silicon
-tools, publish a SwiftRip-Tools GitHub release, update this repository's pins, and
-dispatch the exact tool revision to SwiftRip.
+tools, commit and push this repository's pins, publish a SwiftRip-Tools GitHub
+release tagged at that commit, and dispatch the same revision to SwiftRip.
 
 Required environment:
   SWIFTRIP_AUTOMATION_TOKEN  Token with write access to SwiftRip-Tools,
@@ -149,6 +149,46 @@ echo "libdvdcss:  $LIBDVDCSS_VERSION"
 echo "Repository: $TOOLS_REPOSITORY"
 echo "App repo:   $SWIFTRIP_REPOSITORY"
 
+# Published releases and their tags are never replaced or moved. GitHub also
+# ignores the requested target for a tag that already exists.
+require_unpublished_release() {
+    local tag_status=0
+
+    if gh release view "$RELEASE_TAG" --repo "$TOOLS_REPOSITORY" >/dev/null 2>&1; then
+        echo "ERROR: SwiftRip-Tools release already exists: $RELEASE_TAG" >&2
+        exit 1
+    fi
+
+    git -C "$ROOT_DIR" ls-remote --exit-code --tags origin "refs/tags/$RELEASE_TAG" >/dev/null || tag_status=$?
+    if (( tag_status == 0 )); then
+        echo "ERROR: Release tag already exists: $RELEASE_TAG" >&2
+        exit 1
+    elif (( tag_status != 2 )); then
+        echo "ERROR: Could not check for release tag: $RELEASE_TAG" >&2
+        exit 1
+    fi
+}
+
+# Without this, the branch would pin a package that does not exist and the next
+# scheduled check, which compares versions, would never try again.
+withdraw_unpublished_pins() {
+    if [[ "$committed_pins" != "true" ]]; then
+        return
+    fi
+    if gh release view "$RELEASE_TAG" --repo "$TOOLS_REPOSITORY" >/dev/null 2>&1; then
+        echo "Release $RELEASE_TAG exists despite the error. Its pins stay on $TARGET_BRANCH; check it by hand." >&2
+        return
+    fi
+
+    echo "Reverting the unpublished pins on $TARGET_BRANCH..." >&2
+    if ! { git -C "$ROOT_DIR" revert --no-edit "$TOOLS_REVISION" \
+        && git -C "$ROOT_DIR" push origin "HEAD:$TARGET_BRANCH"; }; then
+        echo "ERROR: Could not revert $TOOLS_REVISION. $TARGET_BRANCH pins an unpublished package; revert it by hand." >&2
+    fi
+}
+
+require_unpublished_release
+
 SOURCE_METADATA="$WORK_DIR/source.env"
 SWIFTRIP_AUTOMATION_TOKEN="$AUTOMATION_TOKEN" \
     "$SYNC_SCRIPT" \
@@ -209,22 +249,6 @@ git -C "$ROOT_DIR" diff --check
 typeset -a package_paths
 package_paths=("$OUTPUT_DIR/Packages/"*.tar.gz)
 
-echo "Publishing SwiftRip-Tools release $RELEASE_TAG..."
-if gh release view "$RELEASE_TAG" --repo "$TOOLS_REPOSITORY" >/dev/null 2>&1; then
-    if [[ "${SWIFTRIP_RELEASE_ALLOW_CLOBBER:-0}" != "1" ]]; then
-        echo "ERROR: SwiftRip-Tools release already exists: $RELEASE_TAG" >&2
-        echo "Set SWIFTRIP_RELEASE_ALLOW_CLOBBER=1 only for an intentional rerun." >&2
-        exit 1
-    fi
-    gh release upload "$RELEASE_TAG" "${package_paths[@]}" --repo "$TOOLS_REPOSITORY" --clobber
-else
-    gh release create "$RELEASE_TAG" "${package_paths[@]}" \
-        --repo "$TOOLS_REPOSITORY" \
-        --target "$TARGET_BRANCH" \
-        --title "$RELEASE_TAG" \
-        --notes-file "$RELEASE_NOTES_PATH"
-fi
-
 echo "Committing updated SwiftRip-Tools pins..."
 git -C "$ROOT_DIR" add \
     Manifest/swiftrip-tools.json \
@@ -234,16 +258,32 @@ git -C "$ROOT_DIR" add \
     SOURCE_OFFER.md \
     THIRD_PARTY_NOTICES.md
 
+committed_pins="false"
 if git -C "$ROOT_DIR" diff --cached --quiet; then
     echo "SwiftRip-Tools pins are already committed."
 else
     git -C "$ROOT_DIR" config user.name "SwiftRip upstream automation"
     git -C "$ROOT_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
     git -C "$ROOT_DIR" commit -m "Update HandBrake $HANDBRAKE_VERSION and libdvdcss $LIBDVDCSS_VERSION"
+    committed_pins="true"
 fi
-
-git -C "$ROOT_DIR" push origin "HEAD:$TARGET_BRANCH"
 TOOLS_REVISION="$(git -C "$ROOT_DIR" rev-parse HEAD)"
+
+# The release tag must name the commit that records what the release contains,
+# so that commit is pushed first. If the push fails, nothing is published.
+require_unpublished_release
+git -C "$ROOT_DIR" push origin "HEAD:$TARGET_BRANCH"
+
+echo "Publishing SwiftRip-Tools release $RELEASE_TAG at $TOOLS_REVISION..."
+if ! gh release create "$RELEASE_TAG" "${package_paths[@]}" \
+    --repo "$TOOLS_REPOSITORY" \
+    --target "$TOOLS_REVISION" \
+    --title "$RELEASE_TAG" \
+    --notes-file "$RELEASE_NOTES_PATH"; then
+    echo "ERROR: Could not create release $RELEASE_TAG." >&2
+    withdraw_unpublished_pins
+    exit 1
+fi
 
 echo "Dispatching tool update to SwiftRip at $TOOLS_REVISION..."
 /usr/bin/python3 - "$SWIFTRIP_REPOSITORY" "$TOOLS_REVISION" "$PACKAGE_VERSION" "$RELEASE_TAG" "$HANDBRAKE_VERSION" "$handbrake_tag" "$handbrake_commit" "$LIBDVDCSS_VERSION" "$libdvdcss_tag" "$libdvdcss_commit" <<'PY' | gh api --method POST "repos/$SWIFTRIP_REPOSITORY/dispatches" --input -
