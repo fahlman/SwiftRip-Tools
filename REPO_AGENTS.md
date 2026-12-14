@@ -67,9 +67,9 @@ Moving the scripts to Swift, as the shared rules require, is #16.
 - Swift language mode: not applicable; there are no Swift sources.
 - Compiler and SDK: the scripts pin neither. Record the Xcode, Apple Clang, and
   SDK actually used for each artifact build.
-- Builds run on GitHub's `xcode-27` image (a public preview when adopted). On
-  2026-12-10 its default was Xcode 27.1 (`27A9275`), behind the newest release
-  (#15).
+- Builds run on GitHub's `xcode-27` image. Every workflow sets `DEVELOPER_DIR`
+  to Xcode 27.2 (`27B52`), the newest release on 2026-12-13; the image's default
+  was older. Moving to a newer Xcode is its own task.
 - Local tools on 2026-12-10: Xcode 27.2 (`27B52`), Apple Clang 21.0.0
   (`clang-2100.4.1.1`), macOS SDK 27.2. Xcode 27.2 was the newest release. This
   Mac had no Meson, Ninja, CMake, NASM, or pkg-config, so it could not build the

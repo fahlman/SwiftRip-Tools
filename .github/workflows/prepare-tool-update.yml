@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # The newest release Xcode, never a beta or release candidate. The image's
+  # default can lag behind it. Keep the same path in every workflow.
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+
 jobs:
   prepare:
     name: Build Candidate Tool Packages
@@ -25,8 +30,8 @@ jobs:
         run: xcodebuild -version
 
       - name: Install Metal toolchain
-        # HandBrake compiles Metal shaders, and the xcode-27 image does not
-        # include the toolchain yet (actions/runner-images#14548).
+        # HandBrake compiles Metal shaders. This does nothing if the selected
+        # Xcode already has the toolchain.
         run: xcodebuild -downloadComponent MetalToolchain
 
       - name: Install build dependencies

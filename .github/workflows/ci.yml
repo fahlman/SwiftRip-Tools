@@ -8,6 +8,11 @@ on:
     branches:
       - main
 
+env:
+  # The newest release Xcode, never a beta or release candidate. The image's
+  # default can lag behind it. Keep the same path in every workflow.
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+
 jobs:
   validate:
     name: Validate and Fetch Packages
