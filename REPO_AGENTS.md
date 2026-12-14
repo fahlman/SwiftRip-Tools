@@ -54,8 +54,9 @@ GitHub repository is `fahlman/SwiftRip-Tools`. Read `README.md`,
     disabled for inactivity, and on 2026-12-10 it reported it active again
     (#14). Check the live state with
     `gh api repos/fahlman/SwiftRip-Tools/actions/workflows/upstream-updates.yml`.
-    Enabling, disabling, or running it needs Ryan's OK. It commits and pushes
-    the pins first and tags that commit. Release tags created before this change
+    Enabling, disabling, or running it needs Ryan's OK. It tags the
+    commit that records the pins, and pushes it to `main` only after the
+    release is verified. Release tags created before this change
     can record the previous tool pins; do not move them.
 - Follow `SECURITY.md` for private vulnerability reporting. Preserve the exact
   source and license trail for every published executable package.
@@ -69,7 +70,8 @@ Moving the scripts to Swift, as the shared rules require, is #16.
   `Scripts/lib/common.zsh` and applied to HandBrakeCLI, its bundled libraries,
   and libdvdcss. A package without `-macos-` in its name predates this minimum.
 - Architecture: arm64 only.
-- Swift language mode: not applicable; there are no Swift sources.
+- Swift language mode: the native tools have no Swift sources. Test scripts in
+  `Scripts/` run in the Swift 6 language mode.
 - Compiler and SDK: the scripts pin neither. Record the Xcode, Apple Clang, and
   SDK actually used for each artifact build.
 - Builds run on GitHub's `xcode-27` image (a public preview when adopted). On

@@ -1,24 +1,26 @@
-// Tests the order in which automatic-upstream-update.zsh commits, pushes, and
-// releases. It runs the real script in a throwaway copy of the repository, with
-// a local bare repository as origin and a fake `gh`. Nothing is published.
+// Tests how automatic-upstream-update.zsh commits, releases, and pushes, and that
+// it and prepare-tool-update.zsh stop when they must. The real scripts run in a
+// throwaway copy of the repository, with a local bare repository as origin and a
+// fake `gh`. Nothing is published.
 //
 // Run: swift -swift-version 6 Scripts/test-automatic-update.swift
 
 import Foundation
 
-let handbrakeVersion = "99.0.0"
-let libdvdcssVersion = "9.9.9"
+let releaseTag = "handbrake-99.0.0-libdvdcss-9.9.9-macos-27.0"
+let handbrakeCommit = String(repeating: "1", count: 40)
+let libdvdcssCommit = String(repeating: "2", count: 40)
 let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
 
-// These stand in for zsh scripts and `gh`, which the script under test runs.
+// These stand in for zsh scripts and `gh`, which the scripts under test run.
 let fakeSync = """
 #!/bin/zsh
 while (( $# )); do [[ $1 == --output-file ]] && output=$2; shift; done
 cat > "$output" <<'METADATA'
 handbrake_tag=swiftrip-handbrake-99.0.0
-handbrake_commit=1111111111111111111111111111111111111111
+handbrake_commit=\(handbrakeCommit)
 libdvdcss_tag=swiftrip-libdvdcss-9.9.9
-libdvdcss_commit=2222222222222222222222222222222222222222
+libdvdcss_commit=\(libdvdcssCommit)
 METADATA
 """
 
@@ -36,23 +38,47 @@ while (( $# )); do
 done
 version="$(swiftrip_tools_package_version $handbrake $libdvdcss)"
 mkdir -p "$output/Manifest" "$output/ReleaseNotes" "$output/Packages"
-print -r -- "{\\"version\\":\\"$version\\",\\"url\\":\\"https://github.com/fahlman/SwiftRip-Tools/releases/download/$version/fake.tar.gz\\"}" > "$output/Manifest/swiftrip-tools.json"
-print -r -- "notes" > "$output/ReleaseNotes/$version.md"
 print -r -- "package" > "$output/Packages/fake.tar.gz"
+sha="$(sha256_file "$output/Packages/fake.tar.gz")"
+url="https://github.com/fahlman/SwiftRip-Tools/releases/download/$version/fake.tar.gz"
+print -r -- "{\\"version\\":\\"$version\\",\\"artifactName\\":\\"fake.tar.gz\\",\\"url\\":\\"$url\\",\\"sha256\\":\\"$sha\\"}" > "$output/Manifest/swiftrip-tools.json"
+print -r -- "notes" > "$output/ReleaseNotes/$version.md"
 """
 
+// $FAKE_GH holds the fake release and the switches that make calls misbehave.
 let fakeGitHub = """
 #!/bin/zsh
-print -r -- "$1 $2" >> "$FAKE_GH/log"
+print -r -- "$*" >> "$FAKE_GH/log"
+on() { [[ -f "$FAKE_GH/$1" ]] }
+origin() { git --git-dir="$FAKE_ORIGIN" "$@" }
+move_main() {
+    origin update-ref refs/heads/main "$(origin commit-tree 'main^{tree}' -p main -m Meanwhile)"
+}
 case "$1 $2" in
-    "release view") [[ -f "$FAKE_GH/released" ]] ;;
+    "api --paginate")
+        on fail-lookup && exit 1
+        on release || exit 0
+        if [[ "$5" == *.draft ]]; then
+            [[ "$(<"$FAKE_GH/release")" == draft ]] && print true || print false
+        else
+            cat "$FAKE_GH/assets"
+        fi ;;
     "release create")
-        [[ -f "$FAKE_GH/fail-create" ]] && exit 1
-        while (( $# )); do [[ $1 == --target ]] && target=$2; shift; done
-        print -rn -- "$target" > "$FAKE_GH/target"
-        git --git-dir="$FAKE_ORIGIN" show "$target:Manifest/swiftrip-tools.json" > "$FAKE_GH/manifest-at-target"
-        git --git-dir="$FAKE_ORIGIN" show "$target:Scripts/build-libdvdcss.zsh" > "$FAKE_GH/pins-at-target"
-        : > "$FAKE_GH/released" ;;
+        on fail-upload && exit 1
+        tag=$3
+        for argument in "$@"; do
+            [[ $argument == *.tar.gz ]] && print -r -- "${argument:t} sha256:$(shasum -a 256 "$argument" | awk '{print $1}')" > "$FAKE_GH/assets"
+        done
+        print draft > "$FAKE_GH/release"
+        on late-tag && origin tag "$tag" main
+        on fail-upload-keeping-draft && exit 1
+        exit 0 ;;
+    "release edit")
+        on fail-publish && exit 1
+        print published > "$FAKE_GH/release"
+        on move-main && move_main
+        on lose-response && exit 1
+        exit 0 ;;
     "api --method") cat > "$FAKE_GH/dispatch.json" ;;
     *) exit 64 ;;
 esac
@@ -71,6 +97,10 @@ func run(_ arguments: [String], in directory: URL, environment: [String: String]
     process.currentDirectoryURL = directory
     var merged = ProcessInfo.processInfo.environment
     merged["GIT_CONFIG_GLOBAL"] = "/dev/null"
+    merged["GIT_AUTHOR_NAME"] = "Test"
+    merged["GIT_AUTHOR_EMAIL"] = "test@example.invalid"
+    merged["GIT_COMMITTER_NAME"] = "Test"
+    merged["GIT_COMMITTER_EMAIL"] = "test@example.invalid"
     merged["GITHUB_OUTPUT"] = nil
     merged.merge(environment) { _, new in new }
     process.environment = merged
@@ -84,8 +114,7 @@ func run(_ arguments: [String], in directory: URL, environment: [String: String]
 
 @discardableResult
 func git(_ arguments: String..., in directory: URL) throws -> String {
-    let identity = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
-    let result = try run(["git"] + identity + arguments, in: directory)
+    let result = try run(["git"] + arguments, in: directory)
     guard result.status == 0 else {
         fatalError("git \(arguments.joined(separator: " ")) failed: \(result.output)")
     }
@@ -98,6 +127,13 @@ func write(_ text: String, to url: URL, executable: Bool = false) throws {
     if executable {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
     }
+}
+
+func earlierReleases(_ sourceOffer: String) -> Substring {
+    guard let start = sourceOffer.range(of: "\n## Earlier Releases\n") else {
+        fatalError("SOURCE_OFFER.md has no Earlier Releases section")
+    }
+    return sourceOffer[start.lowerBound...]
 }
 
 struct Sandbox {
@@ -133,12 +169,12 @@ struct Sandbox {
         try git("push", "--quiet", "origin", "main", in: work)
     }
 
-    func publish() throws -> Result {
+    func publish(in directory: URL? = nil) throws -> Result {
         try run(
             ["Scripts/automatic-upstream-update.zsh",
-             "--handbrake-version", handbrakeVersion,
-             "--libdvdcss-version", libdvdcssVersion],
-            in: work,
+             "--handbrake-version", "99.0.0",
+             "--libdvdcss-version", "9.9.9"],
+            in: directory ?? work,
             environment: [
                 "PATH": fake.path + ":" + (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"),
                 "FAKE_GH": fake.path,
@@ -149,12 +185,28 @@ struct Sandbox {
         )
     }
 
-    func originHead() throws -> String { try git("rev-parse", "main", in: origin) }
-    func originTree() throws -> String { try git("rev-parse", "main^{tree}", in: origin) }
+    /// Runs again the way the next scheduled job would, from a new checkout.
+    func publishFromFreshCheckout() throws -> Result {
+        let checkout = root.appending(path: "fresh-\(UUID().uuidString)")
+        try git("clone", "--quiet", origin.path, checkout.path, in: root)
+        return try publish(in: checkout)
+    }
+
+    func set(_ name: String) throws { try write("", to: fake.appending(path: name)) }
+    func clear(_ name: String) throws { try FileManager.default.removeItem(at: fake.appending(path: name)) }
+    func head() throws -> String { try git("rev-parse", "main", in: origin) }
+    func tagCommit() throws -> String {
+        try git("for-each-ref", "--format=%(objectname)", "refs/tags/\(releaseTag)", in: origin)
+    }
+    func file(_ path: String, at revision: String) throws -> String {
+        try git("show", "\(revision):\(path)", in: origin)
+    }
     func contents(_ name: String) -> String {
         (try? String(contentsOf: fake.appending(path: name), encoding: .utf8)) ?? ""
     }
-    var createdRelease: Bool { contents("log").contains("release create") }
+    var release: String { contents("release").trimmingCharacters(in: .whitespacesAndNewlines) }
+    var uploads: Int { contents("log").split(separator: "\n").filter { $0.hasPrefix("release create") }.count }
+    var dispatched: Bool { !contents("dispatch.json").isEmpty }
 }
 
 func expect(_ condition: Bool, _ message: String, _ result: Result) {
@@ -170,49 +222,152 @@ func test(_ name: String, _ body: (Sandbox) throws -> Void) throws {
     try body(sandbox)
 }
 
-try test("the release targets the pushed commit that records it") { sandbox in
+/// A run that must fail without touching the branch or notifying SwiftRip.
+func expectStopped(_ sandbox: Sandbox, _ result: Result, head: String) throws {
+    expect(result.status != 0, "publishing fails", result)
+    let current = try sandbox.head()
+    expect(current == head, "the branch is untouched", result)
+    expect(!sandbox.dispatched, "nothing is sent to SwiftRip", result)
+}
+
+try test("the release, branch, and notification share one recorded commit") { sandbox in
+    let original = try sandbox.file("SOURCE_OFFER.md", at: "main")
     let result = try sandbox.publish()
-    let head = try sandbox.originHead()
     expect(result.status == 0, "publishing succeeds", result)
-    expect(sandbox.contents("target") == head, "the release targets the exact pushed commit", result)
-    expect(sandbox.contents("manifest-at-target").contains("handbrake-99.0.0-libdvdcss-9.9.9"),
-           "the tagged commit's manifest names the release", result)
-    expect(sandbox.contents("pins-at-target").contains("LIBDVDCSS_VERSION=\"9.9.9\""),
-           "the tagged commit's build pins match the release", result)
-    expect(sandbox.contents("dispatch.json").contains(head), "SwiftRip receives the same commit", result)
+    let tagged = try sandbox.tagCommit()
+    let head = try sandbox.head()
+    expect(tagged == head, "the tag names the pushed commit", result)
+    expect(sandbox.release == "published", "the release is published", result)
+    expect(sandbox.contents("dispatch.json").contains(tagged), "SwiftRip receives the tagged commit", result)
+
+    let manifest = try sandbox.file("Manifest/swiftrip-tools.json", at: tagged)
+    let sha = sandbox.contents("assets").split(separator: ":").last!.trimmingCharacters(in: .whitespacesAndNewlines)
+    expect(manifest.contains(releaseTag) && manifest.contains(sha), "the manifest pins the uploaded package", result)
+    let handbrake = try sandbox.file("Scripts/build-handbrakecli.zsh", at: tagged)
+    let libdvdcss = try sandbox.file("Scripts/build-libdvdcss.zsh", at: tagged)
+    expect(handbrake.contains(handbrakeCommit), "the HandBrake source pin is current", result)
+    expect(libdvdcss.contains(libdvdcssCommit), "the libdvdcss source pin is current", result)
+    let offer = try sandbox.file("SOURCE_OFFER.md", at: tagged)
+    expect(offer.contains(libdvdcssCommit), "the source offer's current commit is updated", result)
+    expect(earlierReleases(offer) == earlierReleases(original), "earlier releases are not rewritten", result)
 }
 
-try test("a failed release leaves the branch's files as they were") { sandbox in
-    try write("", to: sandbox.fake.appending(path: "fail-create"))
-    let tree = try sandbox.originTree()
+try test("a failed upload changes nothing, and the next run succeeds") { sandbox in
+    try sandbox.set("fail-upload")
+    let head = try sandbox.head()
     let result = try sandbox.publish()
-    let finalTree = try sandbox.originTree()
-    expect(result.status != 0, "publishing fails", result)
-    expect(finalTree == tree, "the pins are reverted", result)
-    expect(sandbox.contents("dispatch.json").isEmpty, "nothing is sent to SwiftRip", result)
+    try expectStopped(sandbox, result, head: head)
+    let tag = try sandbox.tagCommit()
+    expect(sandbox.uploads == 1 && tag.isEmpty, "the upload was tried and no tag exists", result)
+    try sandbox.clear("fail-upload")
+    let retry = try sandbox.publishFromFreshCheckout()
+    expect(retry.status == 0 && sandbox.dispatched, "the retry publishes", retry)
 }
 
-try test("nothing is published when the branch has moved") { sandbox in
-    let other = sandbox.root.appending(path: "other")
-    try git("clone", "--quiet", sandbox.origin.path, other.path, in: sandbox.root)
-    try git("commit", "--quiet", "--allow-empty", "-m", "Meanwhile", in: other)
-    try git("push", "--quiet", "origin", "main", in: other)
-    let head = try sandbox.originHead()
+try test("a surviving draft is kept and reported") { sandbox in
+    try sandbox.set("fail-upload-keeping-draft")
+    let head = try sandbox.head()
     let result = try sandbox.publish()
-    let finalHead = try sandbox.originHead()
-    expect(result.status != 0, "publishing fails", result)
-    expect(!sandbox.createdRelease, "no release is created", result)
-    expect(finalHead == head, "the branch is untouched", result)
+    try expectStopped(sandbox, result, head: head)
+    let retry = try sandbox.publishFromFreshCheckout()
+    try expectStopped(sandbox, retry, head: head)
+    expect(sandbox.uploads == 1 && sandbox.release == "draft", "the draft is left alone", retry)
+    expect(retry.output.contains("delete the draft release"), "recovery is explained", retry)
+}
+
+try test("a failed lookup is not treated as absence") { sandbox in
+    try sandbox.set("fail-lookup")
+    let head = try sandbox.head()
+    let result = try sandbox.publish()
+    try expectStopped(sandbox, result, head: head)
+    expect(sandbox.uploads == 0, "nothing is uploaded", result)
+}
+
+try test("a publish whose response is lost is verified and completed") { sandbox in
+    try sandbox.set("lose-response")
+    let result = try sandbox.publish()
+    expect(result.status == 0 && sandbox.dispatched, "the verified release is completed", result)
+    let tagged = try sandbox.tagCommit()
+    let head = try sandbox.head()
+    expect(tagged == head, "the branch takes the tagged commit", result)
+}
+
+try test("a failed publish keeps the pins off the branch") { sandbox in
+    try sandbox.set("fail-publish")
+    let head = try sandbox.head()
+    let result = try sandbox.publish()
+    try expectStopped(sandbox, result, head: head)
+    let tagged = try sandbox.tagCommit()
+    let retry = try sandbox.publishFromFreshCheckout()
+    try expectStopped(sandbox, retry, head: head)
+    let after = try sandbox.tagCommit()
+    expect(!tagged.isEmpty && after == tagged && sandbox.release == "draft", "the draft and tag are left alone", retry)
+    expect(retry.output.contains("publish the draft"), "recovery is explained", retry)
+}
+
+try test("a tag that appears after the last check blocks publication") { sandbox in
+    try sandbox.set("late-tag")
+    let head = try sandbox.head()
+    let result = try sandbox.publish()
+    try expectStopped(sandbox, result, head: head)
+    let tag = try sandbox.tagCommit()
+    expect(tag == head && sandbox.release == "draft", "the tag is unmoved and nothing is published", result)
+}
+
+try test("a branch that moved during the build stops before publishing") { sandbox in
+    try git("update-ref", "refs/heads/main",
+            try git("commit-tree", "main^{tree}", "-p", "main", "-m", "Meanwhile", in: sandbox.origin),
+            in: sandbox.origin)
+    let head = try sandbox.head()
+    let result = try sandbox.publish()
+    try expectStopped(sandbox, result, head: head)
+    expect(sandbox.uploads == 0, "nothing is uploaded", result)
+}
+
+try test("a branch that moves during publication is merged") { sandbox in
+    try sandbox.set("move-main")
+    let result = try sandbox.publish()
+    expect(result.status == 0 && sandbox.dispatched, "publishing completes", result)
+    let tagged = try sandbox.tagCommit()
+    let history = try git("log", "--format=%H %s", "main", in: sandbox.origin)
+    expect(history.contains(tagged) && history.contains("Meanwhile"), "the branch holds both", result)
+    expect(sandbox.contents("dispatch.json").contains(tagged), "SwiftRip receives the tagged commit", result)
 }
 
 try test("an existing release tag is never reused") { sandbox in
-    try git("tag", "handbrake-99.0.0-libdvdcss-9.9.9-macos-27.0", "main", in: sandbox.origin)
-    let head = try sandbox.originHead()
+    try git("tag", releaseTag, "main", in: sandbox.origin)
+    let head = try sandbox.head()
     let result = try sandbox.publish()
-    let finalHead = try sandbox.originHead()
-    expect(result.status != 0, "publishing fails", result)
-    expect(!sandbox.createdRelease, "no release is created", result)
-    expect(finalHead == head, "the branch is untouched", result)
+    try expectStopped(sandbox, result, head: head)
+    expect(sandbox.uploads == 0, "nothing is uploaded", result)
+}
+
+for mismatched in ["HandBrake", "libdvdcss"] {
+    try test("preparing stops when the \(mismatched) tag differs from the supplied commit") { sandbox in
+        // The real script, with the build replaced and the sandbox as every source.
+        try FileManager.default.removeItem(at: sandbox.work.appending(path: "Scripts/prepare-tool-update.zsh"))
+        try FileManager.default.copyItem(
+            at: repositoryRoot.appending(path: "Scripts/prepare-tool-update.zsh"),
+            to: sandbox.work.appending(path: "Scripts/prepare-tool-update.zsh"))
+        try write("#!/bin/zsh\ntouch \"${0:A:h}/built\"\nexit 1", to: sandbox.work.appending(path: "Scripts/build-swiftrip-tools.zsh"), executable: true)
+        for tag in ["99.0.0", "swiftrip-handbrake-99.0.0", "swiftrip-libdvdcss-9.9.9"] {
+            try git("tag", tag, "main", in: sandbox.origin)
+        }
+        let head = try sandbox.head()
+        let result = try run(
+            ["Scripts/prepare-tool-update.zsh", "--handbrake-version", "99.0.0", "--libdvdcss-version", "9.9.9"],
+            in: sandbox.work,
+            environment: [
+                "SWIFTRIP_HANDBRAKE_UPSTREAM_REPOSITORY_URL": sandbox.origin.path,
+                "SWIFTRIP_HANDBRAKE_REPOSITORY_URL": sandbox.origin.path,
+                "SWIFTRIP_LIBDVDCSS_REPOSITORY_URL": sandbox.origin.path,
+                "SWIFTRIP_HANDBRAKE_SWIFTRIP_COMMIT": mismatched == "HandBrake" ? handbrakeCommit : head,
+                "SWIFTRIP_LIBDVDCSS_SWIFTRIP_COMMIT": mismatched == "libdvdcss" ? libdvdcssCommit : head,
+            ]
+        )
+        expect(result.status != 0 && result.output.contains("\(mismatched) source tag does not match"), "preparing fails", result)
+        expect(!FileManager.default.fileExists(atPath: sandbox.work.appending(path: "Scripts/built").path), "nothing is built", result)
+    }
 }
 
 print("Publisher tests passed.")

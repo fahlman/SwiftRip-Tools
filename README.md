@@ -101,7 +101,7 @@ HandBrake and libdvdcss releases are monitored by:
 Scripts/check-upstream-updates.zsh
 ```
 
-The `Upstream Updates` GitHub Actions workflow runs that check every Monday and can also be started manually. When either upstream version is newer than the pinned SwiftRip-Tools version, it creates the matching source tags, applies the single HandBrake app-bundle patch, builds and verifies the Apple silicon package, publishes the SwiftRip-Tools release, updates the repository pins, and dispatches the exact tool revision to SwiftRip.
+The `Upstream Updates` GitHub Actions workflow runs that check every Monday and can also be started manually. When either upstream version is newer than the pinned SwiftRip-Tools version, it creates the matching source tags, applies the single HandBrake app-bundle patch, builds and verifies the Apple silicon package, commits the new pins, publishes the SwiftRip-Tools release tagged at that commit, and only then pushes the pins and dispatches that revision to SwiftRip. It never deletes or moves a release or tag; if one is left half done, the run stops and says how to recover.
 
 ## Packaging
 

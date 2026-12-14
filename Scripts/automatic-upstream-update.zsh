@@ -23,8 +23,8 @@ usage() {
 Usage: Scripts/automatic-upstream-update.zsh --handbrake-version VERSION --libdvdcss-version VERSION
 
 Synchronize exact upstream source tags, build and package the Apple silicon
-tools, commit and push this repository's pins, publish a SwiftRip-Tools GitHub
-release tagged at that commit, and dispatch the same revision to SwiftRip.
+tools, commit this repository's pins, publish a SwiftRip-Tools GitHub release
+tagged at that commit, then push the pins and dispatch that revision to SwiftRip.
 
 Required environment:
   SWIFTRIP_AUTOMATION_TOKEN  Token with write access to SwiftRip-Tools,
@@ -119,10 +119,12 @@ arguments = sys.argv[2:]
 if len(arguments) % 2:
     raise SystemExit("replace_text requires old/new pairs")
 
-text = path.read_text(encoding="utf-8")
+# Only current statements change. "Earlier Releases" records what was already
+# published.
+current, heading, history = path.read_text(encoding="utf-8").partition("\n## Earlier Releases\n")
 for index in range(0, len(arguments), 2):
-    text = text.replace(arguments[index], arguments[index + 1])
-path.write_text(text, encoding="utf-8")
+    current = current.replace(arguments[index], arguments[index + 1])
+path.write_text(current + heading + history, encoding="utf-8")
 PY
 }
 
@@ -149,46 +151,90 @@ echo "libdvdcss:  $LIBDVDCSS_VERSION"
 echo "Repository: $TOOLS_REPOSITORY"
 echo "App repo:   $SWIFTRIP_REPOSITORY"
 
-# Published releases and their tags are never replaced or moved. GitHub also
-# ignores the requested target for a tag that already exists.
-require_unpublished_release() {
-    local tag_status=0
+# Prints absent, draft, published, or unknown. The list includes drafts, so an
+# empty answer is a confirmed absence and a failed request is never one.
+release_state() {
+    local drafts
 
-    if gh release view "$RELEASE_TAG" --repo "$TOOLS_REPOSITORY" >/dev/null 2>&1; then
-        echo "ERROR: SwiftRip-Tools release already exists: $RELEASE_TAG" >&2
-        exit 1
-    fi
-
-    git -C "$ROOT_DIR" ls-remote --exit-code --tags origin "refs/tags/$RELEASE_TAG" >/dev/null || tag_status=$?
-    if (( tag_status == 0 )); then
-        echo "ERROR: Release tag already exists: $RELEASE_TAG" >&2
-        exit 1
-    elif (( tag_status != 2 )); then
-        echo "ERROR: Could not check for release tag: $RELEASE_TAG" >&2
-        exit 1
+    if ! drafts="$(release_query '.draft')"; then
+        print -r -- "unknown"
+    elif [[ -z "$drafts" ]]; then
+        print -r -- "absent"
+    elif [[ "$drafts" == *false* ]]; then
+        print -r -- "published"
+    else
+        print -r -- "draft"
     fi
 }
 
-# Without this, the branch would pin a package that does not exist and the next
-# scheduled check, which compares versions, would never try again.
-withdraw_unpublished_pins() {
-    if [[ "$committed_pins" != "true" ]]; then
-        return
-    fi
-    if gh release view "$RELEASE_TAG" --repo "$TOOLS_REPOSITORY" >/dev/null 2>&1; then
-        echo "Release $RELEASE_TAG exists despite the error. Its pins stay on $TARGET_BRANCH; check it by hand." >&2
-        return
-    fi
+release_query() {
+    gh api --paginate "repos/$TOOLS_REPOSITORY/releases?per_page=100" \
+        --jq ".[] | select(.tag_name == \"$RELEASE_TAG\") | $1"
+}
 
-    echo "Reverting the unpublished pins on $TARGET_BRANCH..." >&2
-    if ! { git -C "$ROOT_DIR" revert --no-edit "$TOOLS_REVISION" \
-        && git -C "$ROOT_DIR" push origin "HEAD:$TARGET_BRANCH"; }; then
-        echo "ERROR: Could not revert $TOOLS_REVISION. $TARGET_BRANCH pins an unpublished package; revert it by hand." >&2
+release_has_package() {
+    local expected assets
+
+    expected="$(json_value "$ROOT_DIR/Manifest/swiftrip-tools.json" artifactName) sha256:$(json_value "$ROOT_DIR/Manifest/swiftrip-tools.json" sha256)"
+    assets="$(release_query '.assets[] | .name + " " + .digest')" || return 1
+    [[ $'\n'"$assets"$'\n' == *$'\n'"$expected"$'\n'* ]]
+}
+
+# Prints the commit the remote release tag names, or nothing if there is no tag.
+remote_tag_commit() {
+    local listing
+
+    listing="$(git -C "$ROOT_DIR" ls-remote --tags origin "refs/tags/$RELEASE_TAG")" || return 1
+    print -r -- "${listing%%[[:space:]]*}"
+}
+
+# Releases and tags are never deleted or moved here. Report what exists so it
+# can be recovered by hand.
+stop_publishing() {
+    local state tag_commit
+
+    state="$(release_state)"
+    tag_commit="$(remote_tag_commit)" || tag_commit="unknown"
+
+    echo "ERROR: $1" >&2
+    echo "Release $RELEASE_TAG: $state. Its tag: ${tag_commit:-none}." >&2
+    echo "Nothing was deleted or moved, and SwiftRip was not notified." >&2
+    case "$state" in
+        draft)
+            if [[ -z "$tag_commit" ]]; then
+                echo "To recover: delete the draft release, then run the update again." >&2
+            else
+                echo "To recover: confirm the tagged commit pins the draft's files, publish the draft, merge the tag into $TARGET_BRANCH, then notify SwiftRip." >&2
+            fi
+            ;;
+        published)
+            echo "To recover: confirm the tagged commit pins the release's files, merge the tag into $TARGET_BRANCH, then notify SwiftRip." >&2
+            ;;
+        absent)
+            if [[ -n "$tag_commit" ]]; then
+                echo "To recover: this tag has no release, and release tags cannot be moved or deleted. Decide by hand." >&2
+            fi
+            ;;
+        unknown)
+            echo "To recover: check the release and tag on GitHub before running again." >&2
+            ;;
+    esac
+    exit 1
+}
+
+require_unpublished_release() {
+    local state tag_commit
+
+    state="$(release_state)"
+    if ! tag_commit="$(remote_tag_commit)"; then
+        stop_publishing "Could not check for release tag $RELEASE_TAG."
+    fi
+    if [[ "$state" != "absent" || -n "$tag_commit" ]]; then
+        stop_publishing "Release $RELEASE_TAG is not confirmed absent."
     fi
 }
 
 require_unpublished_release
-
 SOURCE_METADATA="$WORK_DIR/source.env"
 SWIFTRIP_AUTOMATION_TOKEN="$AUTOMATION_TOKEN" \
     "$SYNC_SCRIPT" \
@@ -258,31 +304,58 @@ git -C "$ROOT_DIR" add \
     SOURCE_OFFER.md \
     THIRD_PARTY_NOTICES.md
 
-committed_pins="false"
+git -C "$ROOT_DIR" config user.name "SwiftRip upstream automation"
+git -C "$ROOT_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 if git -C "$ROOT_DIR" diff --cached --quiet; then
     echo "SwiftRip-Tools pins are already committed."
 else
-    git -C "$ROOT_DIR" config user.name "SwiftRip upstream automation"
-    git -C "$ROOT_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
     git -C "$ROOT_DIR" commit -m "Update HandBrake $HANDBRAKE_VERSION and libdvdcss $LIBDVDCSS_VERSION"
-    committed_pins="true"
 fi
 TOOLS_REVISION="$(git -C "$ROOT_DIR" rev-parse HEAD)"
 
-# The release tag must name the commit that records what the release contains,
-# so that commit is pushed first. If the push fails, nothing is published.
+# The branch takes the new pins only after the release is verified, so it never
+# names a package that cannot be downloaded.
 require_unpublished_release
-git -C "$ROOT_DIR" push origin "HEAD:$TARGET_BRANCH"
+git -C "$ROOT_DIR" fetch origin "$TARGET_BRANCH"
+if ! git -C "$ROOT_DIR" merge-base --is-ancestor FETCH_HEAD HEAD; then
+    echo "ERROR: $TARGET_BRANCH moved during the build. Nothing was published; run the update again." >&2
+    exit 1
+fi
 
-echo "Publishing SwiftRip-Tools release $RELEASE_TAG at $TOOLS_REVISION..."
+echo "Uploading a draft of release $RELEASE_TAG..."
 if ! gh release create "$RELEASE_TAG" "${package_paths[@]}" \
     --repo "$TOOLS_REPOSITORY" \
-    --target "$TOOLS_REVISION" \
+    --draft \
     --title "$RELEASE_TAG" \
     --notes-file "$RELEASE_NOTES_PATH"; then
-    echo "ERROR: Could not create release $RELEASE_TAG." >&2
-    withdraw_unpublished_pins
-    exit 1
+    stop_publishing "Could not upload the draft release."
+fi
+if ! release_has_package; then
+    stop_publishing "The draft release does not hold the package the manifest pins."
+fi
+
+# Creating the tag fails if someone else already has, and GitHub would otherwise
+# publish at their commit.
+if ! git -C "$ROOT_DIR" push origin "$TOOLS_REVISION:refs/tags/$RELEASE_TAG"; then
+    stop_publishing "Could not create tag $RELEASE_TAG at $TOOLS_REVISION."
+fi
+
+echo "Publishing SwiftRip-Tools release $RELEASE_TAG at $TOOLS_REVISION..."
+if ! gh release edit "$RELEASE_TAG" --repo "$TOOLS_REPOSITORY" --draft=false; then
+    echo "Publishing reported an error; checking the release." >&2
+fi
+if [[ "$(release_state)" != "published" \
+    || "$(remote_tag_commit)" != "$TOOLS_REVISION" ]] \
+    || ! release_has_package; then
+    stop_publishing "Could not verify the published release."
+fi
+
+if ! git -C "$ROOT_DIR" push origin "HEAD:$TARGET_BRANCH"; then
+    if ! { git -C "$ROOT_DIR" fetch origin "$TARGET_BRANCH" \
+        && git -C "$ROOT_DIR" merge --no-edit FETCH_HEAD \
+        && git -C "$ROOT_DIR" push origin "HEAD:$TARGET_BRANCH"; }; then
+        stop_publishing "The release is published, but $TARGET_BRANCH could not take its pins."
+    fi
 fi
 
 echo "Dispatching tool update to SwiftRip at $TOOLS_REVISION..."
