@@ -61,6 +61,34 @@ GitHub repository is `fahlman/SwiftRip-Tools`. Read `README.md`,
 - Follow `SECURITY.md` for private vulnerability reporting. Preserve the exact
   source and license trail for every published executable package.
 
+## Checking a change
+
+Match the checks to the change (shared rules, section 4). No command here asks
+for every check on every commit.
+
+- **Fast check, for changes that touch no build, package, or release behavior**
+  (documentation, repository settings, workflow wiring, a toolchain note):
+  `Scripts/validate-repo.zsh`. It checks whitespace, that no generated output is
+  tracked, and shell syntax; it builds nothing.
+- **Add the publisher test** when a change touches the automatic or prepare
+  scripts, `Scripts/lib/common.zsh`, or the release order:
+  `swift -swift-version 6 Scripts/test-automatic-update.swift`. It runs against
+  a fake `gh` and a local `origin` and publishes nothing.
+- **A clean build and the real-package checks** are for changes that can alter
+  what is built or shipped: the build or patch scripts, the source pins, the
+  minimum macOS or Xcode, packaging, or the manifest. Run one clean build with
+  `Scripts/build-swiftrip-tools.zsh`, then `Scripts/verify-swiftrip-tools.zsh`
+  (confirm slices with `lipo -archs`, #12). A change that only moves the
+  toolchain or the minimum needs that one build, not repeat runs. Where GitHub's
+  runners can do it, use `Prepare Tool Update` instead of this Mac.
+- Reuse a passing result for the same commit. Rerun only what a new change or a
+  failure calls for.
+- **Keep this Mac hands-off:** the native build, `Scripts/bootstrap-tools.zsh
+  --force`, and the real-package fetch and verification run for a long time or
+  use much of the machine. Do not start them without a time from the coordinator,
+  and never during a reservation. The fast check and the publisher test are
+  light but still follow any reservation.
+
 ## Toolchain and platforms
 
 These tools are native upstream code built by zsh and build-system wrappers.
