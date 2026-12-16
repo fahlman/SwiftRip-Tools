@@ -77,8 +77,9 @@ Moving the scripts to Swift, as the shared rules require, is #16.
 - CI runs on GitHub's `xcode-27` image (a public preview when adopted) and uses
   the image's default Xcode. On 2026-12-15 CI printed Xcode 27.1 (`27A9275`),
   behind the newest release. Moving to the newest waits for the image to carry
-  it (#15, #18). The minimum macOS stays as it is while CI builds with an older
-  SDK.
+  it (#15, #18). Prepare Tool Update and the conditional update job in Upstream
+  Updates use the runner's default Xcode for native builds. The deployment
+  target for new tools remains macOS 27.0.
 - Local tools on 2026-12-10: Xcode 27.2 (`27B52`), Apple Clang 21.0.0
   (`clang-2100.4.1.1`), macOS SDK 27.2. Xcode 27.2 was the newest release. This
   Mac had no Meson, Ninja, CMake, NASM, or pkg-config, so it could not build the
