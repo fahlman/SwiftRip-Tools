@@ -6,8 +6,8 @@
 # Usage: Scripts/select-xcode.zsh [applications folder]
 set -euo pipefail
 
-XCODE_VERSION="27.2"
-XCODE_BUILD="27B52"
+XCODE_VERSION="27.3"
+XCODE_BUILD="27C47"
 developer_dir="${1:-/Applications}/Xcode_${XCODE_VERSION}.app/Contents/Developer"
 
 if [[ ! -x "$developer_dir/usr/bin/xcodebuild" ]]; then
