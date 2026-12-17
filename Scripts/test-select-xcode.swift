@@ -10,11 +10,11 @@ let root = FileManager.default.temporaryDirectory.appending(path: "select-xcode-
 
 func select(_ name: String, build: String?) throws -> (status: Int32, exported: String) {
     let applications = root.appending(path: name)
-    let binaries = applications.appending(path: "Xcode_27.2.app/Contents/Developer/usr/bin")
+    let binaries = applications.appending(path: "Xcode_27.3.app/Contents/Developer/usr/bin")
     try FileManager.default.createDirectory(at: binaries, withIntermediateDirectories: true)
     if let build {
         let xcodebuild = binaries.appending(path: "xcodebuild")
-        try "#!/bin/zsh\nprint 'Xcode 27.2'\nprint 'Build version \(build)'\n"
+        try "#!/bin/zsh\nprint 'Xcode 27.3'\nprint 'Build version \(build)'\n"
             .write(to: xcodebuild, atomically: false, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: xcodebuild.path)
     }
@@ -35,13 +35,13 @@ func select(_ name: String, build: String?) throws -> (status: Int32, exported: 
 defer { try? FileManager.default.removeItem(at: root) }
 
 let missing = try select("missing", build: nil)
-let wrong = try select("wrong", build: "27B48")
-let right = try select("right", build: "27B52")
+let wrong = try select("wrong", build: "27B52")
+let right = try select("right", build: "27C47")
 
 guard missing.status != 0, missing.exported.isEmpty,
       wrong.status != 0, wrong.exported.isEmpty,
       right.status == 0, right.exported.hasPrefix("DEVELOPER_DIR="),
-      right.exported.contains("right/Xcode_27.2.app/Contents/Developer")
+      right.exported.contains("right/Xcode_27.3.app/Contents/Developer")
 else {
     print("FAIL: missing \(missing), wrong build \(wrong), right build \(right)")
     exit(1)

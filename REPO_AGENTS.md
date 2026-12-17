@@ -75,8 +75,12 @@ Moving the scripts to Swift, as the shared rules require, is #16.
 - Compiler and SDK: the scripts pin neither. Record the Xcode, Apple Clang, and
   SDK actually used for each artifact build.
 - Builds run on GitHub's `xcode-27` image. Every Mac job runs
-  `Scripts/select-xcode.zsh`, the only place the version is named: Xcode 27.2
-  (`27B52`), the newest release on 2026-12-13; the image's default was older. Moving to a newer Xcode is its own task.
+  `Scripts/select-xcode.zsh`, the only place the version is named: Xcode 27.3
+  (`27C47`), the newest release on 2026-12-16, which the `xcode-27` image
+  20261216.0451 installs at `Xcode_27.3.app` (a link to its
+  `Xcode_27.3_Release_Candidate.app`; Apple's final 27.3 has the same build).
+  The image's default is older. The jobs still deploy to macOS 27.0, because
+  the image runs macOS 27.0.1. Moving to a newer Xcode is its own task.
 - Local tools on 2026-12-10: Xcode 27.2 (`27B52`), Apple Clang 21.0.0
   (`clang-2100.4.1.1`), macOS SDK 27.2. Xcode 27.2 was the newest release. This
   Mac had no Meson, Ninja, CMake, NASM, or pkg-config, so it could not build the
