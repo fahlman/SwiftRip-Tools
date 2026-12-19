@@ -94,7 +94,10 @@ command here asks for every check on every commit.
   default commit in a build script can still pass it. Check the pins in the
   scripts and manifests themselves.
 - **Reusing a result** needs the same commit, the same source pins, settings and
-  dependencies. Rerun only what a new change or a failure calls for.
+  dependencies, and the result must be a pass. An inconclusive or partial
+  attempt does not count as one, and a later stage (a release, say) can need
+  fresh proof even when nothing changed. Section 4 and register row 8 of the
+  shared rules decide which checks still stand.
 - **Mac scheduling:** the native build, `Scripts/bootstrap-tools.zsh` (with or
   without `--force`, since a failed fetch starts a native build), and the
   real-package fetch and verification run on this Mac only when scheduled under
