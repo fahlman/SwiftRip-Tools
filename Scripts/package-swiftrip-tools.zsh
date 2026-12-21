@@ -56,8 +56,19 @@ rm -f "$TAR_PATH"
 
 echo ""
 echo "Creating package..."
-COPYFILE_DISABLE=1 tar -cf "$TAR_PATH" \
-    -C "$ARTIFACTS_ROOT" \
+# The same two files always make the same package. A copy gets a fixed date and
+# permissions, and the archive names no account from this Mac.
+STAGING_DIR="$(mktemp -d "${TMPDIR:-/tmp}/swiftrip-tools-package.XXXXXX")"
+trap 'rm -rf "$STAGING_DIR"' EXIT
+mkdir "$STAGING_DIR/macos-$TOOLS_ARCH"
+for file_name in HandBrakeCLI libdvdcss.2.dylib; do
+    cp "$ARTIFACTS_ROOT/macos-$TOOLS_ARCH/$file_name" "$STAGING_DIR/macos-$TOOLS_ARCH/$file_name"
+done
+chmod 755 "$STAGING_DIR/macos-$TOOLS_ARCH/"*
+TZ=UTC touch -t 200001010000 "$STAGING_DIR/macos-$TOOLS_ARCH/"*
+COPYFILE_DISABLE=1 /usr/bin/tar -cf "$TAR_PATH" \
+    --format ustar --no-xattrs --uid 0 --gid 0 --uname root --gname wheel \
+    -C "$STAGING_DIR" \
     "macos-$TOOLS_ARCH/HandBrakeCLI" \
     "macos-$TOOLS_ARCH/libdvdcss.2.dylib"
 gzip -n "$TAR_PATH"
