@@ -81,8 +81,8 @@ command here asks for every check on every commit.
   `Scripts/validate-repo.zsh`. It checks unstaged whitespace, that no generated
   output is tracked, and shell syntax; it builds nothing. On a clean checkout it
   cannot see whitespace in committed changes.
-- **Publisher test**, for changes to the automatic or prepare scripts,
-  `Scripts/lib/common.zsh`, or the release order:
+- **Publisher test**, for changes to the automatic, prepare, or manual publish
+  scripts, `Scripts/lib/common.zsh`, or the release order:
   `swift -swift-version 6 Scripts/test-automatic-update.swift`. It runs against
   a fake `gh`, a local `origin` and a stand-in for source sync and package
   preparation, so it publishes nothing and proves nothing about sources or
