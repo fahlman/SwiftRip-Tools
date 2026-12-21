@@ -112,6 +112,7 @@ replace_text() {
 
     /usr/bin/python3 - "$file_path" "$@" <<'PY'
 from pathlib import Path
+import re
 import sys
 
 path = Path(sys.argv[1])
@@ -122,8 +123,11 @@ if len(arguments) % 2:
 # Only current statements change. "Earlier Releases" records what was already
 # published.
 current, heading, history = path.read_text(encoding="utf-8").partition("\n## Earlier Releases\n")
-for index in range(0, len(arguments), 2):
-    current = current.replace(arguments[index], arguments[index + 1])
+# One pass, longest match first: a new version can begin with the old one, so text
+# that was already replaced must not be matched again.
+replacements = dict(zip(arguments[::2], arguments[1::2]))
+pattern = "|".join(re.escape(old) for old in sorted(replacements, key=len, reverse=True))
+current = re.sub(pattern, lambda match: replacements[match.group()], current)
 path.write_text(current + heading + history, encoding="utf-8")
 PY
 }
@@ -292,9 +296,7 @@ for documentation_path in README.md SOURCE_OFFER.md THIRD_PARTY_NOTICES.md; do
         "$OLD_HANDBRAKE_COMMIT" "$handbrake_commit" \
         "$OLD_LIBDVDCSS_COMMIT" "$libdvdcss_commit" \
         "$OLD_HANDBRAKE_VERSION" "$HANDBRAKE_VERSION" \
-        "$OLD_LIBDVDCSS_VERSION" "$LIBDVDCSS_VERSION" \
-        "HandBrakeCLI $OLD_HANDBRAKE_VERSION" "HandBrakeCLI $HANDBRAKE_VERSION" \
-        "libdvdcss $OLD_LIBDVDCSS_VERSION" "libdvdcss $LIBDVDCSS_VERSION"
+        "$OLD_LIBDVDCSS_VERSION" "$LIBDVDCSS_VERSION"
 done
 
 if [[ ! -f "$RELEASE_NOTES_PATH" ]]; then
