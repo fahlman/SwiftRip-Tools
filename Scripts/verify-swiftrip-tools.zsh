@@ -16,6 +16,19 @@ source "$COMMON_SCRIPT"
 
 assert_supported_tools_arch "$TOOLS_ARCH"
 
+# Compares the binary's own slices. `file` also prints the path, and the folder is
+# named for the architecture.
+require_only_arch() {
+    local binary_path="$1"
+    local slices
+
+    slices="$(/usr/bin/lipo -archs "$binary_path")"
+    if [[ "$slices" != "$TOOLS_ARCH" ]]; then
+        echo "ERROR: ${binary_path:t} must be $TOOLS_ARCH only, but contains: $slices"
+        exit 1
+    fi
+}
+
 echo "SwiftRip-Tools: verify artifacts"
 echo "Artifacts: $ARTIFACTS_DIR"
 echo "Arch:      $TOOLS_ARCH"
@@ -41,10 +54,7 @@ echo "HandBrakeCLI:"
 file "$HANDBRAKE_ARTIFACT"
 # Record the minimum macOS and SDK the binary was built for.
 /usr/bin/vtool -show-build "$HANDBRAKE_ARTIFACT"
-if ! file "$HANDBRAKE_ARTIFACT" | grep -q "$TOOLS_ARCH"; then
-    echo "ERROR: HandBrakeCLI is not $TOOLS_ARCH."
-    exit 1
-fi
+require_only_arch "$HANDBRAKE_ARTIFACT"
 
 if otool -L "$HANDBRAKE_ARTIFACT" | grep -Eq "(/opt/local|/opt/homebrew|/usr/local)"; then
     echo "ERROR: HandBrakeCLI links against package-manager libraries."
@@ -68,10 +78,7 @@ echo "libdvdcss.2.dylib:"
 file "$LIBDVDCSS_ARTIFACT"
 # Record the minimum macOS and SDK the binary was built for.
 /usr/bin/vtool -show-build "$LIBDVDCSS_ARTIFACT"
-if ! file "$LIBDVDCSS_ARTIFACT" | grep -q "$TOOLS_ARCH"; then
-    echo "ERROR: libdvdcss.2.dylib is not $TOOLS_ARCH."
-    exit 1
-fi
+require_only_arch "$LIBDVDCSS_ARTIFACT"
 
 if otool -L "$LIBDVDCSS_ARTIFACT" | grep -Eq "(/opt/local|/opt/homebrew|/usr/local)"; then
     echo "ERROR: libdvdcss.2.dylib links against package-manager libraries."

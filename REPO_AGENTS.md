@@ -31,12 +31,10 @@ GitHub repository is `fahlman/SwiftRip-Tools`. Read `README.md`,
 - `Scripts/bootstrap-tools.zsh` verifies existing artifacts, else fetches the
   pinned package, else builds. `--force` builds from source.
 - `Scripts/verify-swiftrip-tools.zsh` checks the generated artifacts, linkage,
-  and app-bundle loader path, and prints each binary's minimum macOS and SDK
-  without enforcing them. Its architecture check can pass the wrong binaries
-  (#12), so confirm with `lipo -archs`. On 2026-12-18 that check printed
-  `arm64` for both `HandBrakeCLI` and `libdvdcss.2.dylib` from the retained
-  candidate package of #18 (run 49967702053, artifact 17077703249, SHA-256
-  `7254e67d…a165`).
+  and app-bundle loader path, and that each binary contains only arm64. It
+  prints each binary's minimum macOS and SDK without enforcing them.
+- `swift -swift-version 6 Scripts/test-verify-artifacts.swift` tests that check
+  on small binaries it compiles; it runs none of them.
 - `Scripts/validate-repo.zsh` performs repository validation.
 - `swift -swift-version 6 Scripts/test-automatic-update.swift` tests the
   automatic publisher's commit and release order with a fake `gh`; it publishes
@@ -47,8 +45,9 @@ GitHub repository is `fahlman/SwiftRip-Tools`. Read `README.md`,
   release file without asking (#11).
 - GitHub workflows:
   - `CI` runs on pull requests and pushes to `main`: repository validation, then
-    a test of the Xcode selector, a fetch and verification of the pinned package
-    and the release-order test. It builds no tools.
+    tests of the Xcode selector and the artifact verifier, a fetch and
+    verification of the pinned package and the release-order test. It builds no
+    tools.
   - `Prepare Tool Update` is started by hand. It builds and uploads candidate
     packages without publishing.
   - `Upstream Updates` can create source tags, build packages, publish releases,
@@ -82,10 +81,10 @@ command here asks for every check on every commit.
   builds.
 - **One clean build**, for changes that can alter what is built: the build
   scripts, the source pins, the minimum macOS or Xcode. `Scripts/build-swiftrip-tools.zsh`
-  already runs `Scripts/verify-swiftrip-tools.zsh`, so count that check once.
-  Confirm slices separately with `lipo -archs` until #12 is fixed. A toolchain
-  or minimum change needs that one build, not repeat runs. Where GitHub's runners
-  can do it, use `Prepare Tool Update` instead of this Mac.
+  already runs `Scripts/verify-swiftrip-tools.zsh`, so count that check once. A
+  toolchain or minimum change needs that one build, not repeat runs. Where
+  GitHub's runners can do it, use `Prepare Tool Update` instead of this Mac.
+- **Verifier changes:** run its test, and verify the pinned package, as CI does.
 - **Packaging changes:** check the candidate archive's contents and checksum, not
   a second run of the verifier.
 - **Manifest or download-URL changes:** run the pinned fetch from an empty
