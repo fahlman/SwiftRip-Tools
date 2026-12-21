@@ -146,20 +146,19 @@ resolve_upstream_tag() {
     return 1
 }
 
+# Clones the tag's whole history. A repository that lacks the older commits refuses
+# a push from a shallow clone.
 clone_tag() {
     local repository_url="$1"
     local tag_name="$2"
     local destination="$3"
+    local git_command="git"
 
     if [[ "$repository_url" == https://code.videolan.org/* ]]; then
-        videolan_git \
-            clone --quiet --depth 1 --branch "$tag_name" "$repository_url" "$destination"
-        return
+        git_command="videolan_git"
     fi
 
-    git clone --quiet --filter=blob:none --no-checkout "$repository_url" "$destination"
-    git -C "$destination" fetch --quiet --depth 1 origin "refs/tags/${tag_name}:refs/tags/${tag_name}"
-    git -C "$destination" checkout --quiet --detach "$tag_name"
+    "$git_command" clone --quiet --single-branch --branch "$tag_name" "$repository_url" "$destination"
 }
 
 push_tag() {
