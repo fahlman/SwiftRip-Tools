@@ -72,7 +72,10 @@ if command -v gh >/dev/null 2>&1; then
         # SwiftRip pins this file by checksum. Without --clobber, gh refuses a file
         # name the release already has.
         if ! gh release upload "$RELEASE_TAG" "$PACKAGE_PATH" --repo "$REPOSITORY"; then
-            echo "ERROR: The package was not uploaded, and no published file was replaced." >&2
+            # gh can also fail after GitHub has stored a new file.
+            echo "ERROR: The upload could not be confirmed. No published file was replaced." >&2
+            echo "Before trying again, check whether the release has this file, and its SHA-256:" >&2
+            echo "gh release view $RELEASE_TAG --repo $REPOSITORY --json assets" >&2
             echo "A rebuilt package needs a new release name; see README.md, Packaging." >&2
             exit 1
         fi

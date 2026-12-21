@@ -95,6 +95,7 @@ if [[ "$1" == release ]]; then
         *) exit 64 ;;
     esac
     print -r -- "${4:t} sha256:$(shasum -a 256 "$4" | awk '{print $1}')" > "$folder/assets"
+    if on lost-response; then exit 1; fi
     exit 0
 fi
 
@@ -513,8 +514,16 @@ try test("publishing by hand never replaces a published file") { sandbox in
     let published = sandbox.contents("releases/303/assets")
     expect(first.status == 0 && published.hasPrefix("fake.tar.gz sha256:"), "a new release is published", first)
     let rebuilt = try publishByHand("rebuilt package")
-    expect(rebuilt.status != 0 && rebuilt.output.contains("no published file was replaced"), "the rebuild is refused", rebuilt)
+    expect(rebuilt.status != 0 && rebuilt.output.contains("No published file was replaced"), "the rebuild is refused", rebuilt)
     expect(sandbox.contents("releases/303/assets") == published, "the published file is unchanged", rebuilt)
+
+    // GitHub stores a file the release lacks, but gh never hears back.
+    try write("", to: sandbox.fake.appending(path: "releases/303/assets"))
+    try write("", to: sandbox.fake.appending(path: "lost-response"))
+    let unconfirmed = try publishByHand("package")
+    expect(sandbox.contents("releases/303/assets") == published, "the file was stored", unconfirmed)
+    expect(unconfirmed.status != 0 && unconfirmed.output.contains("could not be confirmed"),
+           "the script does not say it is absent", unconfirmed)
 }
 
 for mismatched in ["HandBrake", "libdvdcss"] {

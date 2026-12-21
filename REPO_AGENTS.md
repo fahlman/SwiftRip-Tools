@@ -63,8 +63,9 @@ GitHub repository is `fahlman/SwiftRip-Tools`. Read `README.md`,
   Ryan's approval, and that binds even where no switch works:
   - `Upstream Updates`, by schedule, by hand, or as a rerun: only the workflow's
     disabled state, set with `gh workflow disable upstream-updates.yml`. The job
-    reads no switch of its own, and a rerun or an older branch or tag uses its
-    own older copy.
+    reads no switch of its own. Nobody has tested whether that state also stops
+    a rerun, or a start by hand on an older branch or tag, and both run their own
+    older copy of the workflow. Don't rely on it alone.
   - `Scripts/publish-swiftrip-tools.zsh`, run by hand: no switch.
 - Follow `SECURITY.md` for private vulnerability reporting. Preserve the exact
   source and license trail for every published executable package.
@@ -79,8 +80,8 @@ command here asks for every check on every commit.
   `Scripts/validate-repo.zsh`. It checks unstaged whitespace, that no generated
   output is tracked, and shell syntax; it builds nothing. On a clean checkout it
   cannot see whitespace in committed changes.
-- **Publisher test**, for changes to the automatic, prepare, or manual publish
-  scripts, `Scripts/lib/common.zsh`, or the release order:
+- **Publisher test**, for changes to any script it runs,
+  `Scripts/lib/common.zsh`, or the release order:
   `swift -swift-version 6 Scripts/test-automatic-update.swift`. It runs against
   a fake `gh`, a local `origin` and a stand-in for source sync and package
   preparation, so it publishes nothing and proves nothing about sources or
