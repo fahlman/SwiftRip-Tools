@@ -115,7 +115,7 @@ Publish the generated file from `Packages/` to the GitHub release URL recorded i
 
 Package and release names follow `handbrake-<version>-libdvdcss-<version>-macos-<minimum macOS>`. Rebuilding the same tools for a newer macOS therefore publishes a new release and never replaces a package that SwiftRip already pins by checksum.
 
-Use the publish helper to either upload with GitHub CLI or open the exact release page and reveal the package in Finder:
+Use the publish helper to either upload with GitHub CLI or open the exact release page and reveal the package in Finder. It stops instead of replacing a file the release already has:
 
 ```sh
 Scripts/publish-swiftrip-tools.zsh
