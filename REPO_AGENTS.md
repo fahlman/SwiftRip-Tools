@@ -33,7 +33,10 @@ GitHub repository is `fahlman/SwiftRip-Tools`. Read `README.md`,
 - `Scripts/verify-swiftrip-tools.zsh` checks the generated artifacts, linkage,
   and app-bundle loader path, and prints each binary's minimum macOS and SDK
   without enforcing them. Its architecture check can pass the wrong binaries
-  (#12), so confirm with `lipo -archs`.
+  (#12), so confirm with `lipo -archs`. On 2026-12-18 that check printed
+  `arm64` for both `HandBrakeCLI` and `libdvdcss.2.dylib` from the retained
+  candidate package of #18 (run 49967702053, artifact 17077703249, SHA-256
+  `7254e67d…a165`).
 - `Scripts/validate-repo.zsh` performs repository validation.
 - `swift -swift-version 6 Scripts/test-automatic-update.swift` tests the
   automatic publisher's commit and release order with a fake `gh`; it publishes
@@ -44,8 +47,8 @@ GitHub repository is `fahlman/SwiftRip-Tools`. Read `README.md`,
   release file without asking (#11).
 - GitHub workflows:
   - `CI` runs on pull requests and pushes to `main`: repository validation, then
-    a fetch and verification of the pinned package and the release-order test. It
-    builds no tools.
+    a test of the Xcode selector, a fetch and verification of the pinned package
+    and the release-order test. It builds no tools.
   - `Prepare Tool Update` is started by hand. It builds and uploads candidate
     packages without publishing.
   - `Upstream Updates` can create source tags, build packages, publish releases,
@@ -118,14 +121,21 @@ Moving the scripts to Swift, as the shared rules require, is #16.
   `Scripts/` run in the Swift 6 language mode.
 - Compiler and SDK: the scripts pin neither. Record the Xcode, Apple Clang, and
   SDK actually used for each artifact build.
-- CI runs on GitHub's `xcode-27` image (a public preview when adopted) and uses
-  the image's default Xcode. On 2026-12-15 CI printed Xcode 27.1 (`27A9275`),
-  behind the newest release. Image 20261216.0451 later installed Xcode 27.3
-  (`27C47`) beside that default, and #18's candidate build selected it, but
-  runners still on image 20261123.0387.2 lack it. Until #18 merges, main's
-  workflows do not select it. Prepare Tool Update and the conditional update job
-  in Upstream Updates use the runner's default Xcode for native builds. The
-  deployment target for new tools remains macOS 27.0.
+- Workflow toolchain: GitHub's `xcode-27` image (a public preview when adopted).
+  Every Mac job runs `Scripts/select-xcode.zsh` after checkout. It is the only
+  place the version is named: Xcode 27.3 (`27C47`), the newest release on
+  2026-12-16. Image 20261216.0451 installs it at `Xcode_27.3.app`, a link to its
+  `Xcode_27.3_Release_Candidate.app`; Apple's final 27.3 has the same build, so
+  the build number is what the script checks. The image's default is older
+  (27.1, `27A9275`, printed by CI on 2026-12-15), and runners still on image
+  20261123.0387.2 lack 27.3, so the job fails there rather than build with
+  another Xcode. Local commands use whatever `xcode-select` chooses.
+- The deployment target is separate from the Xcode. `SWIFTRIP_TOOLS_MIN_MACOS`
+  (27.0) in `Scripts/lib/common.zsh` is the only source, and both build scripts
+  pass it explicitly. The candidate build of #18 (run 49967702053, head
+  `1fdfbf8`) used Xcode 27.3 (`27C47`), Apple Clang 21.0.0 (`clang-2100.5.3.3`)
+  and SDK 27.3, and its build records show minimum macOS 27.0. Moving to a newer
+  Xcode or minimum is its own task.
 - Local tools on 2026-12-10: Xcode 27.2 (`27B52`), Apple Clang 21.0.0
   (`clang-2100.4.1.1`), macOS SDK 27.2. Xcode 27.2 was the newest release. This
   Mac had no Meson, Ninja, CMake, NASM, or pkg-config, so it could not build the
