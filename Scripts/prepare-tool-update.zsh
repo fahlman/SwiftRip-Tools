@@ -6,7 +6,8 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 COMMON_SCRIPT="$SCRIPT_DIR/lib/common.zsh"
 HANDBRAKE_SCRIPT="$SCRIPT_DIR/build-handbrakecli.zsh"
 LIBDVDCSS_SCRIPT="$SCRIPT_DIR/build-libdvdcss.zsh"
-OUTPUT_DIR="$ROOT_DIR/PreparedToolUpdate"
+DEFAULT_OUTPUT_DIR="$ROOT_DIR/PreparedToolUpdate"
+OUTPUT_DIR="$DEFAULT_OUTPUT_DIR"
 HANDBRAKE_VERSION_INPUT=""
 LIBDVDCSS_VERSION_INPUT=""
 TOOLS_REPOSITORY="${SWIFTRIP_TOOLS_REPOSITORY:-fahlman/SwiftRip-Tools}"
@@ -26,6 +27,9 @@ Builds and packages a proposed SwiftRip-Tools update for arm64 (Apple
 silicon). The script verifies that matching SwiftRip source tags exist, builds
 from those exact commits, generates package checksums, release notes,
 candidate manifests, and a manifest diff.
+
+Results go to PreparedToolUpdate, which each run replaces. Any other folder
+given with --output-dir must not exist yet.
 
 This script does not publish GitHub release assets or edit SwiftRip.
 EOF
@@ -139,6 +143,11 @@ case "$OUTPUT_DIR" in
         OUTPUT_DIR="$ROOT_DIR/$OUTPUT_DIR"
         ;;
 esac
+# The output folder is replaced below, so it must be this script's own.
+if [[ "$OUTPUT_DIR" != "$DEFAULT_OUTPUT_DIR" && ( -e "$OUTPUT_DIR" || -L "$OUTPUT_DIR" ) ]]; then
+    echo "ERROR: The output folder already exists, and preparing would replace it: $OUTPUT_DIR" >&2
+    exit 1
+fi
 
 if [[ -z "$HANDBRAKE_VERSION_INPUT" ]]; then
     HANDBRAKE_VERSION_INPUT="$(read_assignment "$HANDBRAKE_SCRIPT" "HANDBRAKE_VERSION")"
