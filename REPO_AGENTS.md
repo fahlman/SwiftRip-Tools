@@ -58,6 +58,13 @@ GitHub repository is `fahlman/SwiftRip-Tools`. Read `README.md`,
     commit that records the pins, and pushes it to `main` only after the
     release is verified. Release tags created before this change
     can record the previous tool pins; do not move them.
+- Paths that can publish, and what holds each (full map: #22). Every release needs
+  Ryan's approval, and that binds even where no switch works:
+  - `Upstream Updates`, by schedule, by hand, or as a rerun: only the workflow's
+    disabled state, set with `gh workflow disable upstream-updates.yml`. The job
+    reads no switch of its own, and a rerun or an older branch or tag uses its
+    own older copy.
+  - `Scripts/publish-swiftrip-tools.zsh`, run by hand: no switch.
 - Follow `SECURITY.md` for private vulnerability reporting. Preserve the exact
   source and license trail for every published executable package.
 
