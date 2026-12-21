@@ -470,6 +470,39 @@ try test("a branch push whose response is lost is recognized") { sandbox in
     expect(tagged == head, "the branch holds the tagged commit", result)
 }
 
+try test("restoring the tools never reuses a broken download or old artifacts") { sandbox in
+    try write("#!/bin/zsh", to: sandbox.work.appending(path: "Scripts/verify-swiftrip-tools.zsh"), executable: true)
+    try write("#!/bin/zsh\nexit 1", to: sandbox.work.appending(path: "Scripts/build-swiftrip-tools.zsh"), executable: true)
+    // Artifacts of an older package, which verify.
+    let tool = sandbox.work.appending(path: "Artifacts/macos-arm64/HandBrakeCLI")
+    try write("old", to: tool)
+
+    let pinned = sandbox.root.appending(path: "pinned.tar.gz")
+    try write("new", to: sandbox.root.appending(path: "macos-arm64/HandBrakeCLI"))
+    let tar = try run(["tar", "-czf", pinned.path, "macos-arm64"], in: sandbox.root)
+    expect(tar.status == 0, "the package is made", tar)
+    let sha = try run(["shasum", "-a", "256", pinned.path], in: sandbox.root).output.prefix(64)
+    try write(#"{"version":"new","artifactName":"fake.tar.gz","url":"https://example.invalid/fake.tar.gz","sha256":"\#(sha)"}"#,
+              to: sandbox.work.appending(path: "Manifest/swiftrip-tools.json"))
+
+    // The connection drops partway through the first download.
+    let download = "#!/bin/zsh\nwhile [[ $1 != -o ]]; do shift; done\n"
+    let curl = sandbox.fake.appending(path: "curl")
+    func bootstrap() throws -> Result {
+        try run(["Scripts/bootstrap-tools.zsh"], in: sandbox.work, environment: [
+            "PATH": sandbox.fake.path + ":" + (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"),
+            "FAKE_GH": sandbox.fake.path,
+        ])
+    }
+    try write(download + "head -c 20 '\(pinned.path)' > \"$2\"\nexit 18", to: curl, executable: true)
+    let dropped = try bootstrap()
+    expect(dropped.status != 0, "a dropped download fails", dropped)
+    try write(download + "cp '\(pinned.path)' \"$2\"", to: curl, executable: true)
+    let restored = try bootstrap()
+    let contents = try String(contentsOf: tool, encoding: .utf8)
+    expect(restored.status == 0 && contents == "new\n", "the next run restores the pinned package", restored)
+}
+
 try test("an existing release tag is never reused") { sandbox in
     try git("tag", releaseTag, "main", in: sandbox.origin)
     let head = try sandbox.head()

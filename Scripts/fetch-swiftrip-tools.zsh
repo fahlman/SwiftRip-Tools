@@ -48,25 +48,37 @@ echo "Version:  $VERSION"
 echo "Package:  $PACKAGE_PATH"
 echo "Arch:     $TOOLS_ARCH"
 
+require_pinned_package() {
+    local package_path="$1"
+    local actual_sha256
+
+    echo ""
+    echo "Verifying package checksum..."
+    actual_sha256="$(sha256_file "$package_path")"
+    if [[ "$actual_sha256" != "$EXPECTED_SHA256" ]]; then
+        echo "ERROR: SwiftRip-Tools package checksum mismatch: $package_path"
+        echo "Expected: $EXPECTED_SHA256"
+        echo "Actual:   $actual_sha256"
+        return 1
+    fi
+}
+
 mkdir -p "$DOWNLOAD_DIR"
 
-if [[ ! -f "$PACKAGE_PATH" ]]; then
-    echo ""
-    echo "Downloading SwiftRip-Tools package..."
-    curl -fL "$ARTIFACT_URL" -o "$PACKAGE_PATH"
-else
-    echo ""
-    echo "Using existing package: $PACKAGE_PATH"
-fi
-
 echo ""
-echo "Verifying package checksum..."
-ACTUAL_SHA256="$(sha256_file "$PACKAGE_PATH")"
-if [[ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]]; then
-    echo "ERROR: SwiftRip-Tools package checksum mismatch."
-    echo "Expected: $EXPECTED_SHA256"
-    echo "Actual:   $ACTUAL_SHA256"
-    exit 1
+if [[ -f "$PACKAGE_PATH" ]]; then
+    echo "Using existing package: $PACKAGE_PATH"
+    if ! require_pinned_package "$PACKAGE_PATH"; then
+        echo "It may be a local rebuild. Move it away to download the pinned package."
+        exit 1
+    fi
+else
+    echo "Downloading SwiftRip-Tools package..."
+    # It takes the package's name only once it is complete and correct, so a broken
+    # download is never reused.
+    curl -fL "$ARTIFACT_URL" -o "$PACKAGE_PATH.download"
+    require_pinned_package "$PACKAGE_PATH.download"
+    mv "$PACKAGE_PATH.download" "$PACKAGE_PATH"
 fi
 
 echo ""
