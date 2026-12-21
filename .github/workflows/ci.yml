@@ -17,8 +17,14 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v6
 
+      - name: Select Xcode
+        run: Scripts/select-xcode.zsh
+
       - name: Show Xcode version
         run: xcodebuild -version
+
+      - name: Test Xcode selection
+        run: swift -swift-version 6 Scripts/test-select-xcode.swift
 
       - name: Validate repository
         run: Scripts/validate-repo.zsh

@@ -33,7 +33,10 @@ GitHub repository is `fahlman/SwiftRip-Tools`. Read `README.md`,
 - `Scripts/verify-swiftrip-tools.zsh` checks the generated artifacts, linkage,
   and app-bundle loader path, and prints each binary's minimum macOS and SDK
   without enforcing them. Its architecture check can pass the wrong binaries
-  (#12), so confirm with `lipo -archs`.
+  (#12), so confirm with `lipo -archs`. On 2026-12-18 that check printed
+  `arm64` for both `HandBrakeCLI` and `libdvdcss.2.dylib` from the retained
+  candidate package of #18 (run 49967702053, artifact 17077703249, SHA-256
+  `7254e67d…a165`).
 - `Scripts/validate-repo.zsh` performs repository validation.
 - `swift -swift-version 6 Scripts/test-automatic-update.swift` tests the
   automatic publisher's commit and release order, and that the manual script
@@ -44,8 +47,8 @@ GitHub repository is `fahlman/SwiftRip-Tools`. Read `README.md`,
   replacing a file the release already has.
 - GitHub workflows:
   - `CI` runs on pull requests and pushes to `main`: repository validation, then
-    a fetch and verification of the pinned package and the release-order test. It
-    builds no tools.
+    a test of the Xcode selector, a fetch and verification of the pinned package
+    and the release-order test. It builds no tools.
   - `Prepare Tool Update` is started by hand. It builds and uploads candidate
     packages without publishing.
   - `Upstream Updates` can create source tags, build packages, publish releases,
@@ -68,6 +71,50 @@ GitHub repository is `fahlman/SwiftRip-Tools`. Read `README.md`,
 - Follow `SECURITY.md` for private vulnerability reporting. Preserve the exact
   source and license trail for every published executable package.
 
+## Checking a change
+
+Match the checks to the path the change touches (shared rules, section 4). No
+command here asks for every check on every commit.
+
+- **Fast check, for changes that touch no build, package, or release behavior**
+  (documentation, repository settings, workflow wiring, a toolchain note):
+  `Scripts/validate-repo.zsh`. It checks unstaged whitespace, that no generated
+  output is tracked, and shell syntax; it builds nothing. On a clean checkout it
+  cannot see whitespace in committed changes.
+- **Publisher test**, for changes to the automatic or prepare scripts,
+  `Scripts/lib/common.zsh`, or the release order:
+  `swift -swift-version 6 Scripts/test-automatic-update.swift`. It runs against
+  a fake `gh`, a local `origin` and a stand-in for source sync and package
+  preparation, so it publishes nothing and proves nothing about sources or
+  builds.
+- **One clean build**, for changes that can alter what is built: the build
+  scripts, the source pins, the minimum macOS or Xcode. `Scripts/build-swiftrip-tools.zsh`
+  already runs `Scripts/verify-swiftrip-tools.zsh`, so count that check once.
+  Confirm slices separately with `lipo -archs` until #12 is fixed. A toolchain
+  or minimum change needs that one build, not repeat runs. Where GitHub's runners
+  can do it, use `Prepare Tool Update` instead of this Mac.
+- **Packaging changes:** check the candidate archive's contents and checksum, not
+  a second run of the verifier.
+- **Manifest or download-URL changes:** run the pinned fetch from an empty
+  package cache, as CI does (`Scripts/fetch-swiftrip-tools.zsh --arch arm64`). A
+  native rebuild cannot validate a changed download.
+- **Patch-helper changes:** check the helper on a disposable patch fixture. Source
+  sync applies it, and both build routes consume an already patched fork.
+- **Source pins:** Prepare passes resolved tag commits as overrides, so a wrong
+  default commit in a build script can still pass it. Check the pins in the
+  scripts and manifests themselves.
+- **Reusing a result** needs the same commit, the same source pins, settings and
+  dependencies, and the result must be a pass. An inconclusive or partial
+  attempt does not count as one, and a later stage (a release, say) can need
+  fresh proof even when nothing changed. Section 4 and register row 8 of the
+  shared rules decide which checks still stand.
+- **Mac scheduling:** the native build, `Scripts/bootstrap-tools.zsh` (with or
+  without `--force`, since a failed fetch starts a native build), and the
+  real-package fetch and verification run on this Mac only when scheduled under
+  the shared reservation list and its scheduling rule in the shared
+  guidelines. The fast check and the publisher test are light but follow the
+  same schedule and any active reservation.
+
 ## Toolchain and platforms
 
 These tools are native upstream code built by zsh and build-system wrappers.
@@ -81,13 +128,39 @@ Moving the scripts to Swift, as the shared rules require, is #16.
   `Scripts/` run in the Swift 6 language mode.
 - Compiler and SDK: the scripts pin neither. Record the Xcode, Apple Clang, and
   SDK actually used for each artifact build.
-- Builds run on GitHub's `xcode-27` image (a public preview when adopted). On
-  2026-12-10 its default was Xcode 27.1 (`27A9275`), behind the newest release
-  (#15).
+- Workflow toolchain: GitHub's `xcode-27` image (a public preview when adopted).
+  Every Mac job runs `Scripts/select-xcode.zsh` after checkout. It is the only
+  place the version is named: Xcode 27.3 (`27C47`), the newest release on
+  2026-12-16. Image 20261216.0451 installs it at `Xcode_27.3.app`, a link to its
+  `Xcode_27.3_Release_Candidate.app`; Apple's final 27.3 has the same build, so
+  the build number is what the script checks. The image's default is older
+  (27.1, `27A9275`, printed by CI on 2026-12-15), and runners still on image
+  20261123.0387.2 lack 27.3, so the job fails there rather than build with
+  another Xcode. Local commands use whatever `xcode-select` chooses.
+- The deployment target is separate from the Xcode. `SWIFTRIP_TOOLS_MIN_MACOS`
+  (27.0) in `Scripts/lib/common.zsh` is the only source, and both build scripts
+  pass it explicitly. The candidate build of #18 (run 49967702053, head
+  `1fdfbf8`) used Xcode 27.3 (`27C47`), Apple Clang 21.0.0 (`clang-2100.5.3.3`)
+  and SDK 27.3, and its build records show minimum macOS 27.0. Moving to a newer
+  Xcode or minimum is its own task.
 - Local tools on 2026-12-10: Xcode 27.2 (`27B52`), Apple Clang 21.0.0
   (`clang-2100.4.1.1`), macOS SDK 27.2. Xcode 27.2 was the newest release. This
   Mac had no Meson, Ninja, CMake, NASM, or pkg-config, so it could not build the
   tools.
+- Where the commands' tools are, as found on 2026-12-18, and how to recover
+  them. This records locations and does not grant authority to install anything:
+  - Xcode, its command-line tools and the Metal toolchain: Xcode is
+    `/Applications/Xcode.app` (`xcode-select -p`). `xcodebuild`, `swift`, `git`
+    and `lipo` are `/usr/bin` shims into it, `shasum` is `/usr/bin/shasum` and
+    `zsh` is `/bin/zsh`. Recover with Apple's Xcode release that matches the
+    recorded build; `xcodebuild -downloadComponent MetalToolchain` fetches the
+    Metal toolchain, as the build workflows do.
+  - GitHub CLI: `/opt/local/bin/gh`, the MacPorts `gh` package. Reinstalling it
+    needs an administrator, so ask Ryan.
+  - Native build tools (autoconf, automake, cmake, libtool, meson, nasm, ninja,
+    pkg-config, yasm): absent from this Mac, which also has no Homebrew. GitHub's
+    runners install them with Homebrew in Prepare Tool Update, so native builds
+    go there rather than to this Mac.
 
 Follow the shared latest-stable policy. Toolchain and deployment changes belong
 in separate work, including any needed consumer compatibility updates. Dated

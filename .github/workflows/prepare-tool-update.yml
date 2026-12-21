@@ -21,12 +21,15 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v6
 
+      - name: Select Xcode
+        run: Scripts/select-xcode.zsh
+
       - name: Show Xcode version
         run: xcodebuild -version
 
       - name: Install Metal toolchain
-        # HandBrake compiles Metal shaders, and the xcode-27 image does not
-        # include the toolchain yet (actions/runner-images#14548).
+        # HandBrake compiles Metal shaders. This does nothing if the selected
+        # Xcode already has the toolchain.
         run: xcodebuild -downloadComponent MetalToolchain
 
       - name: Install build dependencies
