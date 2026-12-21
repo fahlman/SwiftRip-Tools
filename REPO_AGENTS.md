@@ -44,10 +44,9 @@ GitHub repository is `fahlman/SwiftRip-Tools`. Read `README.md`,
   is distinct from source validation. The publish script replaces an existing
   release file without asking (#11).
 - GitHub workflows:
-  - `CI` runs on pull requests and pushes to `main`: repository validation, then
-    tests of the Xcode selector and the artifact verifier, a fetch and
-    verification of the pinned package and the release-order test. It builds no
-    tools.
+  - `CI` runs on pull requests and pushes to `main`: the Xcode selector's test,
+    repository validation, the artifact verifier's test, a fetch and verification
+    of the pinned package, then the release-order test. It builds no tools.
   - `Prepare Tool Update` is started by hand. It builds and uploads candidate
     packages without publishing.
   - `Upstream Updates` can create source tags, build packages, publish releases,
