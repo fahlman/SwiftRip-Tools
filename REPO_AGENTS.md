@@ -74,13 +74,32 @@ Moving the scripts to Swift, as the shared rules require, is #16.
   `Scripts/` run in the Swift 6 language mode.
 - Compiler and SDK: the scripts pin neither. Record the Xcode, Apple Clang, and
   SDK actually used for each artifact build.
-- Builds run on GitHub's `xcode-27` image (a public preview when adopted). On
-  2026-12-10 its default was Xcode 27.1 (`27A9275`), behind the newest release
-  (#15).
+- CI runs on GitHub's `xcode-27` image (a public preview when adopted) and uses
+  the image's default Xcode. On 2026-12-15 CI printed Xcode 27.1 (`27A9275`),
+  behind the newest release. Image 20261216.0451 later installed Xcode 27.3
+  (`27C47`) beside that default, and #18's candidate build selected it, but
+  runners still on image 20261123.0387.2 lack it. Until #18 merges, main's
+  workflows do not select it. Prepare Tool Update and the conditional update job
+  in Upstream Updates use the runner's default Xcode for native builds. The
+  deployment target for new tools remains macOS 27.0.
 - Local tools on 2026-12-10: Xcode 27.2 (`27B52`), Apple Clang 21.0.0
   (`clang-2100.4.1.1`), macOS SDK 27.2. Xcode 27.2 was the newest release. This
   Mac had no Meson, Ninja, CMake, NASM, or pkg-config, so it could not build the
   tools.
+- Where the commands' tools are, as found on 2026-12-18, and how to recover
+  them. This records locations and does not grant authority to install anything:
+  - Xcode, its command-line tools and the Metal toolchain: Xcode is
+    `/Applications/Xcode.app` (`xcode-select -p`). `xcodebuild`, `swift`, `git`
+    and `lipo` are `/usr/bin` shims into it, `shasum` is `/usr/bin/shasum` and
+    `zsh` is `/bin/zsh`. Recover with Apple's Xcode release that matches the
+    recorded build; `xcodebuild -downloadComponent MetalToolchain` fetches the
+    Metal toolchain, as the build workflows do.
+  - GitHub CLI: `/opt/local/bin/gh`, the MacPorts `gh` package. Reinstalling it
+    needs an administrator, so ask Ryan.
+  - Native build tools (autoconf, automake, cmake, libtool, meson, nasm, ninja,
+    pkg-config, yasm): absent from this Mac, which also has no Homebrew. GitHub's
+    runners install them with Homebrew in Prepare Tool Update, so native builds
+    go there rather than to this Mac.
 
 Follow the shared latest-stable policy. Toolchain and deployment changes belong
 in separate work, including any needed consumer compatibility updates. Dated
