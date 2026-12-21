@@ -69,7 +69,13 @@ if command -v gh >/dev/null 2>&1; then
     echo ""
     echo "Publishing with GitHub CLI..."
     if gh release view "$RELEASE_TAG" --repo "$REPOSITORY" >/dev/null 2>&1; then
-        gh release upload "$RELEASE_TAG" "$PACKAGE_PATH" --repo "$REPOSITORY" --clobber
+        # SwiftRip pins this file by checksum. Without --clobber, gh refuses a file
+        # name the release already has.
+        if ! gh release upload "$RELEASE_TAG" "$PACKAGE_PATH" --repo "$REPOSITORY"; then
+            echo "ERROR: The package was not uploaded, and no published file was replaced." >&2
+            echo "A rebuilt package needs a new release name; see README.md, Packaging." >&2
+            exit 1
+        fi
     else
         gh release create "$RELEASE_TAG" "$PACKAGE_PATH" \
             --repo "$REPOSITORY" \

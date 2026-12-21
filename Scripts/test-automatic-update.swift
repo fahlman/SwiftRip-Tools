@@ -1,7 +1,7 @@
 // Tests how automatic-upstream-update.zsh commits, releases, and pushes, and that
-// it and prepare-tool-update.zsh stop when they must. The real scripts run in a
-// throwaway copy of the repository, with a local bare repository as origin and a
-// fake `gh`. Nothing is published.
+// it, prepare-tool-update.zsh and publish-swiftrip-tools.zsh stop when they must.
+// The real scripts run in a throwaway copy of the repository, with a local bare
+// repository as origin and a fake `gh`. Nothing is published.
 //
 // Run: swift -swift-version 6 Scripts/test-automatic-update.swift
 
@@ -73,6 +73,23 @@ move_main() {
     git -C "$copy" commit --quiet -a -m "Raise the minimum macOS"
     git -C "$copy" push --quiet origin main
 }
+
+# The manual script's commands. As in gh, only --clobber replaces a file.
+if [[ "$1" == release ]]; then
+    folder="$FAKE_GH/releases/303"
+    case $2 in
+        view) [[ -d "$folder" && "$(tag_of 303)" == "$3" ]]; exit ;;
+        create) add_release 303 "$3" false ;;
+        upload)
+            if [[ "$*" != *--clobber* ]] && grep -q "^${4:t} " "$folder/assets"; then
+                print -r -- "asset under the same name already exists: [${4:t}]" >&2
+                exit 1
+            fi ;;
+        *) exit 64 ;;
+    esac
+    print -r -- "${4:t} sha256:$(shasum -a 256 "$4" | awk '{print $1}')" > "$folder/assets"
+    exit 0
+fi
 
 [[ "$1" == api ]] || exit 64
 shift
@@ -442,6 +459,28 @@ try test("an existing release tag is never reused") { sandbox in
     let result = try sandbox.publish()
     try expectStopped(sandbox, result, head: head)
     expect(sandbox.uploads == 0, "nothing is uploaded", result)
+}
+
+try test("publishing by hand never replaces a published file") { sandbox in
+    func publishByHand(_ contents: String) throws -> Result {
+        let package = sandbox.work.appending(path: "Packages/fake.tar.gz")
+        try write(contents, to: package)
+        let sha = try run(["shasum", "-a", "256", package.path], in: sandbox.work).output.prefix(64)
+        let url = "https://github.com/fahlman/SwiftRip-Tools/releases/download/\(releaseTag)/fake.tar.gz"
+        try write(#"{"artifactName":"fake.tar.gz","url":"\#(url)","sha256":"\#(sha)"}"#,
+                  to: sandbox.work.appending(path: "Manifest/swiftrip-tools.json"))
+        return try run(["Scripts/publish-swiftrip-tools.zsh"], in: sandbox.work, environment: [
+            "PATH": sandbox.fake.path + ":" + (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"),
+            "FAKE_GH": sandbox.fake.path,
+        ])
+    }
+
+    let first = try publishByHand("package")
+    let published = sandbox.contents("releases/303/assets")
+    expect(first.status == 0 && published.hasPrefix("fake.tar.gz sha256:"), "a new release is published", first)
+    let rebuilt = try publishByHand("rebuilt package")
+    expect(rebuilt.status != 0 && rebuilt.output.contains("no published file was replaced"), "the rebuild is refused", rebuilt)
+    expect(sandbox.contents("releases/303/assets") == published, "the published file is unchanged", rebuilt)
 }
 
 for mismatched in ["HandBrake", "libdvdcss"] {

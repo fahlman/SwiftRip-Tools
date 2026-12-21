@@ -36,12 +36,12 @@ GitHub repository is `fahlman/SwiftRip-Tools`. Read `README.md`,
   (#12), so confirm with `lipo -archs`.
 - `Scripts/validate-repo.zsh` performs repository validation.
 - `swift -swift-version 6 Scripts/test-automatic-update.swift` tests the
-  automatic publisher's commit and release order with a fake `gh`; it publishes
-  nothing.
+  automatic publisher's commit and release order, and that the manual script
+  replaces nothing, with a fake `gh`; it publishes nothing.
 - `Scripts/package-swiftrip-tools.zsh` packages completed builds;
   `Scripts/publish-swiftrip-tools.zsh` publishes them. Packaging or publication
-  is distinct from source validation. The publish script replaces an existing
-  release file without asking (#11).
+  is distinct from source validation. The publish script stops instead of
+  replacing a file the release already has.
 - GitHub workflows:
   - `CI` runs on pull requests and pushes to `main`: repository validation, then
     a fetch and verification of the pinned package and the release-order test. It
