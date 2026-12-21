@@ -64,6 +64,50 @@ GitHub repository is `fahlman/SwiftRip-Tools`. Read `README.md`,
 - Follow `SECURITY.md` for private vulnerability reporting. Preserve the exact
   source and license trail for every published executable package.
 
+## Checking a change
+
+Match the checks to the path the change touches (shared rules, section 4). No
+command here asks for every check on every commit.
+
+- **Fast check, for changes that touch no build, package, or release behavior**
+  (documentation, repository settings, workflow wiring, a toolchain note):
+  `Scripts/validate-repo.zsh`. It checks unstaged whitespace, that no generated
+  output is tracked, and shell syntax; it builds nothing. On a clean checkout it
+  cannot see whitespace in committed changes.
+- **Publisher test**, for changes to the automatic or prepare scripts,
+  `Scripts/lib/common.zsh`, or the release order:
+  `swift -swift-version 6 Scripts/test-automatic-update.swift`. It runs against
+  a fake `gh`, a local `origin` and a stand-in for source sync and package
+  preparation, so it publishes nothing and proves nothing about sources or
+  builds.
+- **One clean build**, for changes that can alter what is built: the build
+  scripts, the source pins, the minimum macOS or Xcode. `Scripts/build-swiftrip-tools.zsh`
+  already runs `Scripts/verify-swiftrip-tools.zsh`, so count that check once.
+  Confirm slices separately with `lipo -archs` until #12 is fixed. A toolchain
+  or minimum change needs that one build, not repeat runs. Where GitHub's runners
+  can do it, use `Prepare Tool Update` instead of this Mac.
+- **Packaging changes:** check the candidate archive's contents and checksum, not
+  a second run of the verifier.
+- **Manifest or download-URL changes:** run the pinned fetch from an empty
+  package cache, as CI does (`Scripts/fetch-swiftrip-tools.zsh --arch arm64`). A
+  native rebuild cannot validate a changed download.
+- **Patch-helper changes:** check the helper on a disposable patch fixture. Source
+  sync applies it, and both build routes consume an already patched fork.
+- **Source pins:** Prepare passes resolved tag commits as overrides, so a wrong
+  default commit in a build script can still pass it. Check the pins in the
+  scripts and manifests themselves.
+- **Reusing a result** needs the same commit, the same source pins, settings and
+  dependencies, and the result must be a pass. An inconclusive or partial
+  attempt does not count as one, and a later stage (a release, say) can need
+  fresh proof even when nothing changed. Section 4 and register row 8 of the
+  shared rules decide which checks still stand.
+- **Mac scheduling:** the native build, `Scripts/bootstrap-tools.zsh` (with or
+  without `--force`, since a failed fetch starts a native build), and the
+  real-package fetch and verification run on this Mac only when scheduled under
+  the shared reservation list and its scheduling rule in the shared
+  guidelines. The fast check and the publisher test are light but follow the
+  same schedule and any active reservation.
+
 ## Toolchain and platforms
 
 These tools are native upstream code built by zsh and build-system wrappers.
