@@ -25,6 +25,8 @@ read_assignment() {
     print -r -- "$value"
 }
 
+# Prints the newest of these versions. Anything else, such as a release candidate,
+# is ignored, and having no version at all is an error.
 version_latest() {
     /usr/bin/python3 - "$@" <<'PY'
 import re
@@ -32,7 +34,7 @@ import sys
 
 versions = []
 for raw in sys.argv[1:]:
-    match = re.search(r"([0-9]+(?:\.[0-9]+){1,3})", raw)
+    match = re.fullmatch(r"v?([0-9]+(?:\.[0-9]+){1,3})", raw)
     if match:
         versions.append(match.group(1))
 
@@ -74,13 +76,19 @@ current_handbrake_version="$(read_assignment "$HANDBRAKE_SCRIPT" "HANDBRAKE_VERS
 current_libdvdcss_version="$(read_assignment "$LIBDVDCSS_SCRIPT" "LIBDVDCSS_VERSION")"
 
 handbrake_json="$(curl "${github_api_curl_args[@]}" "https://api.github.com/repos/HandBrake/HandBrake/releases/latest")"
-latest_handbrake_version="$(/usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))' <<< "$handbrake_json")"
+handbrake_tag="$(/usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])' <<< "$handbrake_json")"
+latest_handbrake_version="$(version_latest "$handbrake_tag")"
 
 libdvdcss_tags="$(
     videolan_git_retry ls-remote --tags https://code.videolan.org/videolan/libdvdcss.git \
         | /usr/bin/awk -F/ '/refs\/tags\// && $0 !~ /\^\{\}$/ { print $NF }'
 )"
 latest_libdvdcss_version="$(version_latest ${(f)libdvdcss_tags})"
+
+# An update rebuilds both tools, so one must not go back while the other goes
+# forward, as when upstream withdraws a release.
+latest_handbrake_version="$(version_latest "$current_handbrake_version" "$latest_handbrake_version")"
+latest_libdvdcss_version="$(version_latest "$current_libdvdcss_version" "$latest_libdvdcss_version")"
 
 handbrake_update="false"
 libdvdcss_update="false"

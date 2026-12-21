@@ -299,6 +299,44 @@ func expectStopped(_ sandbox: Sandbox, _ result: Result, head: String) throws {
     expect(!sandbox.dispatched, "nothing is sent to SwiftRip", result)
 }
 
+try test("the update check never offers an older or unreadable version") { sandbox in
+    let upstream = sandbox.root.appending(path: "libdvdcss")
+    try FileManager.default.createDirectory(at: upstream, withIntermediateDirectories: true)
+    try git("init", "--quiet", "--initial-branch=main", in: upstream)
+    try git("commit", "--quiet", "--allow-empty", "-m", "Release", in: upstream)
+    for tag in ["0.0.1", "99.0.0", "100.0.0-rc1"] { try git("tag", tag, in: upstream) }
+
+    func check(handbrakeTag: String) throws -> (result: Result, outputs: String) {
+        try write("#!/bin/zsh\nprint -r -- '{\"tag_name\":\"\(handbrakeTag)\"}'", to: sandbox.fake.appending(path: "curl"), executable: true)
+        let outputs = sandbox.root.appending(path: "outputs-\(handbrakeTag)")
+        let result = try run(["Scripts/check-upstream-updates.zsh"], in: sandbox.work, environment: [
+            "PATH": sandbox.fake.path + ":" + (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"),
+            "FAKE_GH": sandbox.fake.path,
+            "RUNNER_TEMP": sandbox.root.path,
+            "GITHUB_OUTPUT": outputs.path,
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "url.file://\(upstream.path).insteadOf",
+            "GIT_CONFIG_VALUE_0": "https://code.videolan.org/videolan/libdvdcss.git",
+        ])
+        return (result, (try? String(contentsOf: outputs, encoding: .utf8)) ?? "")
+    }
+    func output(_ name: String, in outputs: String) -> Substring? {
+        outputs.split(separator: "\n").first { $0.hasPrefix("\(name)=") }?.dropFirst(name.count + 1)
+    }
+
+    let withdrawn = try check(handbrakeTag: "0.0.1")
+    expect(withdrawn.result.status == 0 && output("update_available", in: withdrawn.outputs) == "true",
+           "a newer libdvdcss is offered", withdrawn.result)
+    expect(output("latest_libdvdcss_version", in: withdrawn.outputs) == "99.0.0", "a release candidate is ignored", withdrawn.result)
+    let pinned = output("current_handbrake_version", in: withdrawn.outputs)
+    expect(pinned != nil && output("latest_handbrake_version", in: withdrawn.outputs) == pinned,
+           "HandBrake stays at its pin", withdrawn.result)
+    let newer = try check(handbrakeTag: "v99.0.0")
+    expect(output("latest_handbrake_version", in: newer.outputs) == "99.0.0", "a newer HandBrake is offered", newer.result)
+    let unreadable = try check(handbrakeTag: "nightly")
+    expect(unreadable.result.status != 0 && unreadable.outputs.isEmpty, "an unreadable version stops the check", unreadable.result)
+}
+
 try test("the release, branch, and notification share one recorded commit") { sandbox in
     let original = try sandbox.file("SOURCE_OFFER.md", at: "main")
     let result = try sandbox.publish()
