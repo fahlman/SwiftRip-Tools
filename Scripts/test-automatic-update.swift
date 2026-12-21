@@ -15,11 +15,18 @@ let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent().deleti
 // These stand in for zsh scripts and `gh`, which the scripts under test run.
 let fakeSync = """
 #!/bin/zsh
-while (( $# )); do [[ $1 == --output-file ]] && output=$2; shift; done
-cat > "$output" <<'METADATA'
-handbrake_tag=swiftrip-handbrake-99.0.0
+while (( $# )); do
+    case $1 in
+        --handbrake-version) handbrake=$2 ;;
+        --libdvdcss-version) libdvdcss=$2 ;;
+        --output-file) output=$2 ;;
+    esac
+    shift
+done
+cat > "$output" <<METADATA
+handbrake_tag=swiftrip-handbrake-$handbrake
 handbrake_commit=\(handbrakeCommit)
-libdvdcss_tag=swiftrip-libdvdcss-9.9.9
+libdvdcss_tag=swiftrip-libdvdcss-$libdvdcss
 libdvdcss_commit=\(libdvdcssCommit)
 METADATA
 """
@@ -107,14 +114,15 @@ case "$method $url" in
         sha="$(shasum -a 256 "$file" | awk '{print $1}')"
         on wrong-digest && sha=0000
         on no-asset && exit 0
-        print -r -- "${url##*name=} sha256:$sha" > "$FAKE_GH/releases/101/assets" ;;
+        id="${url#*/releases/}"
+        print -r -- "${url##*name=} sha256:$sha" > "$FAKE_GH/releases/${id%%/*}/assets" ;;
     "PATCH repos/"*)
         on fail-publish && exit 1
         id="${url##*/}"
         print -rn -- false > "$FAKE_GH/releases/$id/draft"
         if on rival-publishes; then
             add_release 050 "$(tag_of $id)" false
-            print -r -- "fake.tar.gz sha256:0000" > "$FAKE_GH/releases/050/assets"
+            cp "$FAKE_GH/releases/$id/assets" "$FAKE_GH/releases/050/assets"
         fi
         on move-main && move_main
         on lose-response && exit 1
@@ -228,11 +236,11 @@ struct Sandbox {
         try git("push", "--quiet", "origin", "main", in: work)
     }
 
-    func publish(in directory: URL? = nil) throws -> Result {
+    func publish(handbrake: String = "99.0.0", libdvdcss: String = "9.9.9", in directory: URL? = nil) throws -> Result {
         try run(
             ["Scripts/automatic-upstream-update.zsh",
-             "--handbrake-version", "99.0.0",
-             "--libdvdcss-version", "9.9.9"],
+             "--handbrake-version", handbrake,
+             "--libdvdcss-version", libdvdcss],
             in: directory ?? work,
             environment: [
                 "PATH": fake.path + ":" + (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"),
@@ -311,6 +319,32 @@ try test("the release, branch, and notification share one recorded commit") { sa
     let offer = try sandbox.file("SOURCE_OFFER.md", at: tagged)
     expect(offer.contains(libdvdcssCommit), "the source offer's current commit is updated", result)
     expect(earlierReleases(offer) == earlierReleases(original), "earlier releases are not rewritten", result)
+}
+
+try test("a new version that begins with the old one is written once") { sandbox in
+    func pinned(_ name: String, in script: String) throws -> String {
+        let text = try sandbox.file(script, at: "main")
+        guard let line = text.split(separator: "\n").first(where: { $0.hasPrefix("\(name)=\"") }) else {
+            fatalError("\(script) does not set \(name)")
+        }
+        return String(line.split(separator: "\"")[1])
+    }
+    let old = (handbrake: try pinned("HANDBRAKE_VERSION", in: "Scripts/build-handbrakecli.zsh"),
+               libdvdcss: try pinned("LIBDVDCSS_VERSION", in: "Scripts/build-libdvdcss.zsh"))
+    // 1.11.2 becomes 1.11.20, and replacing it twice would leave 1.11.200.
+    let new = (handbrake: old.handbrake + "0", libdvdcss: old.libdvdcss + "0")
+    let result = try sandbox.publish(handbrake: new.handbrake, libdvdcss: new.libdvdcss)
+    expect(result.status == 0, "publishing succeeds", result)
+
+    for document in ["README.md", "SOURCE_OFFER.md", "THIRD_PARTY_NOTICES.md"] {
+        let text = try sandbox.file(document, at: "main").components(separatedBy: "\n## Earlier Releases\n")[0]
+        for (old, new, link) in [(old.handbrake, new.handbrake, "SwiftRip-HandBrake/tree/swiftrip-handbrake-"),
+                                 (old.libdvdcss, new.libdvdcss, "SwiftRip-libdvdcss/tree/swiftrip-libdvdcss-")] {
+            expect(text.contains(link + new), "\(document) links to the new source", result)
+            expect(!text.contains(new + "0"), "\(document) writes \(new) once", result)
+            expect(!text.replacing(new, with: "").contains(old), "\(document) no longer names \(old)", result)
+        }
+    }
 }
 
 try test("a release that cannot be created changes nothing, and the next run succeeds") { sandbox in
