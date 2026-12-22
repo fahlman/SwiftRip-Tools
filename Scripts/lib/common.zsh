@@ -54,6 +54,27 @@ require_command() {
     fi
 }
 
+# Runs a command while Git uses a new index that holds this commit. The checkout's own
+# index may hold someone's staged edits, or be told to overlook an edited file.
+with_new_index() {
+    local checkout="$1"
+    local commit="$2"
+    local new_index
+    local result=0
+    shift 2
+
+    new_index="$(mktemp "${TMPDIR:-/tmp}/swiftrip-index.XXXXXX")" || return 1
+    GIT_INDEX_FILE="$new_index" git -C "$checkout" read-tree "$commit" \
+        && GIT_INDEX_FILE="$new_index" "$@" || result=$?
+    rm -f "$new_index"
+    return "$result"
+}
+
+# Prints whatever makes this checkout differ from its commit, going by the files themselves.
+uncommitted_changes() {
+    with_new_index "$1" HEAD git -C "$1" status --porcelain --untracked-files=all
+}
+
 videolan_git() {
     GIT_TERMINAL_PROMPT=0 git \
         -c http.connectTimeout=20 \

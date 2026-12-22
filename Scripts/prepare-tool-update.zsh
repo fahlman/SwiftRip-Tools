@@ -59,9 +59,13 @@ EOF
 # What publish-swiftrip-tools.zsh records as this repository's pins, and the commit
 # whose scripts made the package. Uncommitted changes add "-dirty", which it refuses.
 write_sources() {
-    local tools_revision
+    local tools_revision changes
 
-    tools_revision="$(git -C "$ROOT_DIR" describe --always --dirty --abbrev=40 --exclude='*')"
+    tools_revision="$(git -C "$ROOT_DIR" rev-parse HEAD)"
+    changes="$(uncommitted_changes "$ROOT_DIR")"
+    if [[ -n "$changes" ]]; then
+        tools_revision+="-dirty"
+    fi
     cat > "$1" <<EOF
 {
   "toolsRevision": $(json_escape "$tools_revision"),
