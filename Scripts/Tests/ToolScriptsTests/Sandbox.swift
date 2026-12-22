@@ -272,6 +272,10 @@ if [[ -f "$FAKE/stage-during-build" ]]; then
     print Meanwhile >> ../../../README.md
     git -C ../../.. add README.md
 fi
+if [[ -f "$FAKE/hide-during-build" ]]; then
+    print Meanwhile >> ../../../Scripts/select-xcode.zsh
+    git -C ../../.. update-index --assume-unchanged Scripts/select-xcode.zsh
+fi
 mkdir -p "$build"
 if [[ -f "$FAKE/wrong-handbrake" ]]; then print wrong > "$build/HandBrakeCLI"; exit; fi
 cp "$STAND_INS/HandBrakeCLI" "$build/HandBrakeCLI"
@@ -300,7 +304,8 @@ fi
 """
 
 /// The real Git. It can make a push succeed on the server while reporting failure, make a
-/// status check fail, and make somebody else's file appear while tags are looked up.
+/// status check fail, and make somebody else's file appear while tags are looked up. It can
+/// also commit the pins for somebody else, with an edit of theirs, while they are checked.
 private let fakeGit = """
 #!/bin/zsh
 [[ -f "$FAKE/fail-status" && "$*" == "status --porcelain "* ]] && exit 128
@@ -308,6 +313,10 @@ if [[ -f "$FAKE/late-file" && "$*" == *ls-remote* ]]; then
     file="$(<"$FAKE/late-file")"
     mkdir -p "${file:h}"
     print -rn -- letter > "$file"
+fi
+if [[ -f "$FAKE/commit-during-checks" && "$*" == "diff --check"* ]]; then
+    print Meanwhile >> Scripts/select-xcode.zsh
+    /usr/bin/git commit --quiet --all -m Meanwhile
 fi
 /usr/bin/git "$@"
 result=$?
