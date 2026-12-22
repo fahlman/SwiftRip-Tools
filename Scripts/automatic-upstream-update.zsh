@@ -62,7 +62,6 @@ require_value "libdvdcss version" "$LIBDVDCSS_VERSION"
 require_value "SWIFTRIP_AUTOMATION_TOKEN" "$AUTOMATION_TOKEN"
 require_command git
 require_command gh
-require_command curl
 require_command python3
 
 if [[ ! "$HANDBRAKE_VERSION" =~ '^[0-9]+(\.[0-9]+){1,3}$' ]]; then
@@ -161,13 +160,5 @@ json.dump(
     sys.stdout,
 )
 PY
-
-if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-    {
-        print -r -- "package_version=$PACKAGE_VERSION"
-        print -r -- "release_tag=$RELEASE_TAG"
-        print -r -- "tools_revision=$TOOLS_REVISION"
-    } >> "$GITHUB_OUTPUT"
-fi
 
 echo "Automatic SwiftRip upstream update complete."
