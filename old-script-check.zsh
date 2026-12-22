@@ -11,9 +11,15 @@ xcodebuild -version | tee $E/xcode.txt; swift --version 2>/dev/null | tee -a $E/
 one() { # name test head old-commit old-scripts...
     local name=$1 test=$2 head=$3 old=$4 d=$S/$1; shift 4
     git clone -q --shared $SRC $d && git -C $d checkout -q $head && git -C $d checkout -q $old -- "$@" || return
-    (cd $d && swift -swift-version 6 $test) > $E/$name.log 2>&1
-    echo "$name: ${head:0:12} with ${old:0:12}'s $*: exit $?"
-    grep -E -A3 '^(FAIL|ERROR|Fatal)' $E/$name.log | head -5
+    # The old build scripts kept their source copies elsewhere, so look for them there.
+    if [[ $name == 43-* ]]; then
+        sed -i '' 's#"Build/\\(name.lowercased())/source"#"Source/\\(name)-99.0.0-swiftrip"#' $d/$test
+        git -C $d diff --stat -- $test; [[ -n "$(git -C $d diff -- $test)" ]] || { echo "$name: the test was not changed"; return; }
+    fi
+    local r=0; (cd $d && swift -swift-version 6 $test) > $E/$name.log 2>&1 || r=$?
+    echo; echo "$name: ${head:0:12} with ${old:0:12}'s $*: exit $r"
+    grep '^Test: ' $E/$name.log | tail -1
+    grep -m1 '^FAIL' $E/$name.log || { echo "no named failure; the log ends:"; tail -8 $E/$name.log; }
 }
 d=$S/combined; git clone -q --shared $SRC $d; git -C $d checkout -q --detach $(git -C $SRC rev-parse origin/main)
 for h in 949f79d02f3fe3117bbdc05b858e3e00289bcafa \
@@ -24,7 +30,7 @@ for h in 949f79d02f3fe3117bbdc05b858e3e00289bcafa \
     bd5772e930d264ec858a447627ee69d06e3a8ff8 \
     ef55c9a3896cac4dbee9b674e38abe290d86dfa9 \
     efd723f902b51be2fdee7b9ccca0d0924756309c \
-    3b05478adb8155d30a734526062ac8c08eece26f \
+    54674ee866de8f77db83304b6200feb3261fa091 \
     02573f6eb0d27b272aa215910b3ff24260025b91 \
     0e07e6b54af998b9012c2608a0d1ff7d40d68a68 \
     4fb6e0efe9d970c30adee65fcc66575ddb2577e0; do
@@ -53,9 +59,24 @@ one 36-first-head $UPDATE 57c3bb28867636efe6b762eff12d85db134d1e13 0f152b64a94bf
 one 38-main Scripts/test-verify-artifacts.swift bd5772e930d264ec858a447627ee69d06e3a8ff8 $M Scripts/verify-swiftrip-tools.zsh
 one 38-first-head Scripts/test-verify-artifacts.swift bd5772e930d264ec858a447627ee69d06e3a8ff8 d6885d49e9cc0cee5dd4ab0c456484c6a9c93698 Scripts/lib/common.zsh Scripts/verify-swiftrip-tools.zsh
 one 40-main $UPDATE ef55c9a3896cac4dbee9b674e38abe290d86dfa9 $M Scripts/validate-repo.zsh
-one 43-main $UPDATE 3b05478adb8155d30a734526062ac8c08eece26f $M Scripts/build-handbrakecli.zsh Scripts/build-libdvdcss.zsh
-one 43-first-head $UPDATE 3b05478adb8155d30a734526062ac8c08eece26f d5958cbcc78ca4879fa031ebdfb4fc5146c201bd Scripts/build-handbrakecli.zsh Scripts/build-libdvdcss.zsh Scripts/lib/common.zsh
+one 43-main $UPDATE 54674ee866de8f77db83304b6200feb3261fa091 $M Scripts/build-handbrakecli.zsh Scripts/build-libdvdcss.zsh
+one 43-first-head $UPDATE 54674ee866de8f77db83304b6200feb3261fa091 d5958cbcc78ca4879fa031ebdfb4fc5146c201bd Scripts/build-handbrakecli.zsh Scripts/build-libdvdcss.zsh Scripts/lib/common.zsh
 one 49-main $UPDATE 0e07e6b54af998b9012c2608a0d1ff7d40d68a68 $M Scripts/automatic-upstream-update.zsh
 one 49-first-head $UPDATE 0e07e6b54af998b9012c2608a0d1ff7d40d68a68 5f26b81c49952a9ef24126a437c6b040fd661acd Scripts/automatic-upstream-update.zsh
 one 42-main Scripts/test-package.swift 22b908d585056b3bfd6f3a745a0f2e117a43477f $M Scripts/package-swiftrip-tools.zsh
+
+# The Swift version must make the very same package as the zsh version from the same tools.
+P=$S/same-package; mkdir -p $P/tools
+print 'static const char l[] __attribute__((used)) = "@executable_path/../Frameworks/libdvdcss.2.dylib"; int main(void) { return 0; }' > $P/h.c
+print 'int dvdcss(void) { return 0; }' > $P/d.c
+xcrun clang -arch arm64 -mmacosx-version-min=27.0 $P/h.c -o $P/tools/HandBrakeCLI
+xcrun clang -arch arm64 -mmacosx-version-min=27.0 -dynamiclib -install_name @rpath/libdvdcss.2.dylib $P/d.c -o $P/tools/libdvdcss.2.dylib
+for x in zsh:8995712e6feae75a3b1d8ef949b74e0bce680c5c swift:92b4652f000b2757197087e9f2f86ad89d2b0c95; do
+    d=$P/${x%%:*}; git clone -q --shared $SRC $d; git -C $d checkout -q ${x##*:}
+    mkdir -p $d/Artifacts; cp -R $P/tools $d/Artifacts/macos-arm64
+done
+$P/zsh/Scripts/package-swiftrip-tools.zsh > $E/package-zsh.log 2>&1; echo "zsh package: exit $?"
+swift run --package-path $P/swift/Scripts swiftrip-tools package > $E/package-swift.log 2>&1; echo "swift package: exit $?"
+shasum -a 256 $P/zsh/Packages/* $P/swift/Packages/*
+for f in $P/zsh/Packages/*(.); do cmp $f $P/swift/Packages/${f:t} && echo "identical: ${f:t}"; done
 date
