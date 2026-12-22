@@ -16,6 +16,7 @@ let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent().deleti
 // These stand in for zsh scripts and `gh`, which the scripts under test run.
 let fakeSync = """
 #!/bin/zsh
+print sync >> "$FAKE_GH/log"
 while (( $# )); do
     case $1 in
         --handbrake-version) handbrake=$2 ;;
@@ -57,6 +58,13 @@ print -r -- "${GH_TOKEN-}${GITHUB_TOKEN-}${SWIFTRIP_AUTOMATION_TOKEN-}" > "$FAKE
 if [[ -f "$FAKE_GH/move-main-during-build" ]]; then
     export GIT_DIR="$FAKE_ORIGIN"
     git update-ref refs/heads/main "$(git commit-tree 'main^{tree}' -p main -m Meanwhile)"
+fi
+if [[ -f "$FAKE_GH/commit-during-build" ]]; then
+    git -C "${0:A:h}" commit --quiet --allow-empty -m Meanwhile
+fi
+if [[ -f "$FAKE_GH/stage-during-build" ]]; then
+    print Meanwhile >> "${0:A:h}/../README.md"
+    git -C "${0:A:h}/.." add README.md
 fi
 """
 
@@ -149,12 +157,13 @@ case "$method $url" in
 esac
 """
 
-// Makes a push succeed on the server while reporting failure.
+// Makes a push succeed on the server while reporting failure, or a status check fail.
 let fakeGit = """
 #!/bin/zsh
+[[ -f "$FAKE_GH/fail-status" && "$*" == *" status --porcelain "* ]] && exit 128
 /usr/bin/git "$@"
 result=$?
-[[ -f "$FAKE_GH/lose-push" && "$*" == *"push origin HEAD:main" ]] && exit 1
+[[ -f "$FAKE_GH/lose-push" && "$*" == *" push origin "*":refs/heads/main" ]] && exit 1
 exit $result
 """
 
@@ -602,6 +611,13 @@ try test("only the branch's latest commit is ever published") { sandbox in
     try git("commit", "--quiet", "--all", "-m", "Not reviewed", in: sandbox.work)
     try expectRefused("with a commit of its own")
     try git("reset", "--quiet", "--hard", "HEAD~1", in: sandbox.work)
+    let added = sandbox.work.appending(path: "Notes/Added.md")
+    try write("Not committed", to: added)
+    try expectRefused("with a new file")
+    try FileManager.default.removeItem(at: added)
+    try sandbox.set("fail-status")
+    try expectRefused("whose state cannot be read")
+    try sandbox.clear("fail-status")
     try git("update-ref", "refs/heads/main",
             try git("commit-tree", "main^{tree}", "-p", "main", "-m", "Meanwhile", in: sandbox.origin),
             in: sandbox.origin)
@@ -615,6 +631,31 @@ try test("a branch that moved during the build stops before publishing") { sandb
     let latest = try git("log", "-1", "--format=%s", "main", in: sandbox.origin)
     expect(latest == "Meanwhile", "the branch keeps the other commit", result)
     expect(sandbox.uploads == 0 && !sandbox.dispatched, "nothing is uploaded or sent", result)
+}
+
+for change in ["commit", "stage"] {
+    try test("a checkout with a \(change) during the build stops before publishing") { sandbox in
+        try sandbox.set("\(change)-during-build")
+        let head = try sandbox.head()
+        let result = try sandbox.publish()
+        try expectStopped(sandbox, result, head: head)
+        let tag = try sandbox.tagCommit()
+        expect(result.output.contains("Nothing was published") && tag.isEmpty, "nothing is tagged", result)
+        expect(!sandbox.contents("log").contains("POST"), "no release is made", result)
+    }
+}
+
+try test("a longer ref that ends like the branch or tag is not mistaken for it") { sandbox in
+    let other = try git("commit-tree", "main^{tree}", "-m", "Other", in: sandbox.origin)
+    for ref in ["refs/heads/main", "refs/tags/\(releaseTag)"] {
+        // Git lists these first.
+        try git("update-ref", "refs/another/\(ref)", other, in: sandbox.origin)
+    }
+    let result = try sandbox.publish()
+    expect(result.status == 0 && sandbox.dispatched, "publishing succeeds", result)
+    let tagged = try sandbox.tagCommit()
+    let head = try sandbox.head()
+    expect(tagged == head, "the branch takes the tagged commit", result)
 }
 
 try test("a branch that changes during publication is left for a person") { sandbox in

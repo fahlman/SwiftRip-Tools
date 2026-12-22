@@ -121,7 +121,7 @@ GH_TOKEN="$AUTOMATION_TOKEN" \
 
 PACKAGE_VERSION="$(json_value "$ROOT_DIR/Manifest/swiftrip-tools.json" version)"
 RELEASE_TAG="$PACKAGE_VERSION"
-TOOLS_REVISION="$(git -C "$ROOT_DIR" rev-parse HEAD)"
+TOOLS_REVISION="$(<"$OUTPUT_DIR/published-revision.txt")"
 
 echo "Dispatching tool update to SwiftRip at $TOOLS_REVISION..."
 /usr/bin/python3 - "$SWIFTRIP_REPOSITORY" "$TOOLS_REVISION" "$PACKAGE_VERSION" "$RELEASE_TAG" "$HANDBRAKE_VERSION" "$handbrake_tag" "$handbrake_commit" "$LIBDVDCSS_VERSION" "$libdvdcss_tag" "$libdvdcss_commit" <<'PY' | GH_TOKEN="$AUTOMATION_TOKEN" gh api --method POST "repos/$SWIFTRIP_REPOSITORY/dispatches" --input -
