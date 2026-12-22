@@ -68,34 +68,8 @@ mkdir -p "$ARTIFACTS_DIR"
 
 cd "$SOURCE_DIR"
 
-if [[ -d "$LIBDVDCSS_SOURCE_DIR/.git" ]]; then
-    echo "Using existing source: $LIBDVDCSS_SOURCE_DIR"
-    ACTUAL_LIBDVDCSS_COMMIT="$(git -C "$LIBDVDCSS_SOURCE_DIR" rev-parse HEAD)"
-    if [[ "$ACTUAL_LIBDVDCSS_COMMIT" != "$LIBDVDCSS_SWIFTRIP_COMMIT" ]]; then
-        echo "Existing libdvdcss source is not the pinned SwiftRip revision; refreshing..."
-        rm -rf "$LIBDVDCSS_SOURCE_DIR"
-    fi
-elif [[ -e "$LIBDVDCSS_SOURCE_DIR" ]]; then
-    echo "Removing non-Git libdvdcss source directory: $LIBDVDCSS_SOURCE_DIR"
-    rm -rf "$LIBDVDCSS_SOURCE_DIR"
-fi
-
-if [[ ! -d "$LIBDVDCSS_SOURCE_DIR/.git" ]]; then
-    echo "Cloning SwiftRip libdvdcss source..."
-    git clone \
-      --depth 1 \
-      --branch "$LIBDVDCSS_SWIFTRIP_TAG" \
-      "$LIBDVDCSS_REPOSITORY_URL" \
-      "$LIBDVDCSS_SOURCE_DIR"
-fi
-
-ACTUAL_LIBDVDCSS_COMMIT="$(git -C "$LIBDVDCSS_SOURCE_DIR" rev-parse HEAD)"
-if [[ "$ACTUAL_LIBDVDCSS_COMMIT" != "$LIBDVDCSS_SWIFTRIP_COMMIT" ]]; then
-    echo "ERROR: SwiftRip libdvdcss source revision mismatch."
-    echo "Expected: $LIBDVDCSS_SWIFTRIP_COMMIT"
-    echo "Actual:   $ACTUAL_LIBDVDCSS_COMMIT"
-    exit 1
-fi
+prepare_pinned_source libdvdcss "$LIBDVDCSS_SOURCE_DIR" "$LIBDVDCSS_REPOSITORY_URL" \
+    "$LIBDVDCSS_SWIFTRIP_TAG" "$LIBDVDCSS_SWIFTRIP_COMMIT"
 
 if [[ -z "$MESON_CMD" ]]; then
     if command -v meson >/dev/null 2>&1; then
