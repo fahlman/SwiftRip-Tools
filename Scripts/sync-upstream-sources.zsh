@@ -128,6 +128,7 @@ remote_tag_commit() {
     print -r -- ""
 }
 
+# Prints the release's tag name and the commit it points to.
 resolve_upstream_tag() {
     local repository_url="$1"
     local version="$2"
@@ -137,7 +138,7 @@ resolve_upstream_tag() {
     for candidate in "$version" "v$version" "v_${version//./_}"; do
         commit="$(remote_tag_commit "$repository_url" "$candidate")"
         if [[ -n "$commit" ]]; then
-            print -r -- "$candidate"
+            print -r -- "$candidate $commit"
             return 0
         fi
     done
@@ -146,19 +147,29 @@ resolve_upstream_tag() {
     return 1
 }
 
-# Clones the tag's whole history. A repository that lacks the older commits refuses
-# a push from a shallow clone.
-clone_tag() {
+# Checks out exactly the commit the release tag was resolved to. The ref is written
+# in full because a branch can have the same name. The whole history comes with it: a
+# repository that lacks the older commits refuses a push from a shallow copy.
+check_out_tag() {
     local repository_url="$1"
     local tag_name="$2"
-    local destination="$3"
+    local expected_commit="$3"
+    local destination="$4"
     local git_command="git"
+    local commit
 
     if [[ "$repository_url" == https://code.videolan.org/* ]]; then
         git_command="videolan_git"
     fi
 
-    "$git_command" clone --quiet --single-branch --branch "$tag_name" "$repository_url" "$destination"
+    git init --quiet "$destination"
+    "$git_command" -C "$destination" fetch --quiet --no-tags "$repository_url" "refs/tags/$tag_name"
+    git -C "$destination" checkout --quiet --detach FETCH_HEAD
+    commit="$(git -C "$destination" rev-parse HEAD)"
+    if [[ "$commit" != "$expected_commit" ]]; then
+        echo "ERROR: Tag $tag_name in $repository_url is $commit, not the expected $expected_commit." >&2
+        exit 1
+    fi
 }
 
 push_tag() {
@@ -176,6 +187,7 @@ push_tag() {
 }
 
 ensure_handbrake_tag() {
+    local upstream
     local upstream_tag
     local fork_tag="swiftrip-handbrake-$HANDBRAKE_VERSION"
     local existing_commit
@@ -189,9 +201,10 @@ ensure_handbrake_tag() {
         return 0
     fi
 
-    upstream_tag="$(resolve_upstream_tag "$HANDBRAKE_UPSTREAM_REPOSITORY_URL" "$HANDBRAKE_VERSION")"
+    upstream="$(resolve_upstream_tag "$HANDBRAKE_UPSTREAM_REPOSITORY_URL" "$HANDBRAKE_VERSION")"
+    upstream_tag="${upstream% *}"
     echo "Creating $fork_tag from HandBrake upstream tag $upstream_tag..." >&2
-    clone_tag "$HANDBRAKE_UPSTREAM_REPOSITORY_URL" "$upstream_tag" "$source_dir"
+    check_out_tag "$HANDBRAKE_UPSTREAM_REPOSITORY_URL" "$upstream_tag" "${upstream#* }" "$source_dir"
 
     patch_path="$source_dir/contrib/libdvdread/A03-macOS-hardened-runtime-dlopen.patch"
     "$PATCH_SCRIPT" "$patch_path" >&2
@@ -209,6 +222,7 @@ ensure_handbrake_tag() {
 }
 
 ensure_libdvdcss_tag() {
+    local upstream
     local upstream_tag
     local fork_tag="swiftrip-libdvdcss-$LIBDVDCSS_VERSION"
     local existing_commit
@@ -221,9 +235,10 @@ ensure_libdvdcss_tag() {
         return 0
     fi
 
-    upstream_tag="$(resolve_upstream_tag "$LIBDVDCSS_UPSTREAM_REPOSITORY_URL" "$LIBDVDCSS_VERSION")"
+    upstream="$(resolve_upstream_tag "$LIBDVDCSS_UPSTREAM_REPOSITORY_URL" "$LIBDVDCSS_VERSION")"
+    upstream_tag="${upstream% *}"
     echo "Creating $fork_tag from VideoLAN upstream tag $upstream_tag..." >&2
-    clone_tag "$LIBDVDCSS_UPSTREAM_REPOSITORY_URL" "$upstream_tag" "$source_dir"
+    check_out_tag "$LIBDVDCSS_UPSTREAM_REPOSITORY_URL" "$upstream_tag" "${upstream#* }" "$source_dir"
 
     git -C "$source_dir" config user.name "SwiftRip upstream automation"
     git -C "$source_dir" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
