@@ -436,14 +436,20 @@ try test("a publish whose response is lost is verified and completed") { sandbox
     expect(tagged == head, "the branch takes the tagged commit", result)
 }
 
-try test("a build stops when source files were changed or added") { sandbox in
-    // Stands in for both source repositories, with a build that only says it started.
+try test("a build uses only the pinned source, whatever an earlier copy holds") { sandbox in
+    // Stands in for both source repositories, with a build that prints what it was given.
     let fork = sandbox.root.appending(path: "fork")
     let standIn = fork.appending(path: "configure")
-    try write("#!/bin/zsh\necho stand-in build\nexit 1", to: standIn, executable: true)
-    try write("original", to: fork.appending(path: "meson.build"))
+    try write("""
+        #!/bin/zsh
+        if [[ $1 == setup ]]; then cd "$3"; fi
+        print -r -- "stand-in build of $(cat meson.build contrib/libdvdread/* download/*(N))"
+        exit 1
+        """, to: standIn, executable: true)
+    try write("the pinned files", to: fork.appending(path: "meson.build"))
     try write("@executable_path/../Frameworks/libdvdcss.2.dylib",
               to: fork.appending(path: "contrib/libdvdread/A03-macOS-hardened-runtime-dlopen.patch"))
+    try write("download/", to: fork.appending(path: ".gitignore"))
     try git("init", "--quiet", "--initial-branch=main", in: fork)
     try git("add", "--all", in: fork)
     try git("commit", "--quiet", "-m", "Source", in: fork)
@@ -452,33 +458,37 @@ try test("a build stops when source files were changed or added") { sandbox in
 
     for (script, name) in [("build-handbrakecli.zsh", "HandBrake"), ("build-libdvdcss.zsh", "libdvdcss")] {
         let settings = "SWIFTRIP_\(name.uppercased())"
-        func build() throws -> Result {
+        func build(pinned: String = commit) throws -> Result {
             try run(["Scripts/\(script)"], in: sandbox.work, environment: [
                 "\(settings)_VERSION": "99.0.0",
                 "\(settings)_REPOSITORY_URL": fork.path,
                 "\(settings)_SWIFTRIP_TAG": "source",
-                "\(settings)_SWIFTRIP_COMMIT": commit,
+                "\(settings)_SWIFTRIP_COMMIT": pinned,
                 "MESON_CMD": standIn.path,
                 "NINJA_CMD": "true",
             ])
         }
-        for copy in ["new", "existing"] {
+        // Builds used to keep their copies here, so one may hold someone's work.
+        let earlier = sandbox.work.appending(path: "Source/\(name)-99.0.0-swiftrip/meson.build")
+        try write("changed by hand", to: earlier)
+        for copy in ["first", "second"] {
             let result = try build()
-            expect(result.output.contains("stand-in build"), "\(name) builds from a \(copy) copy", result)
+            expect(result.output.contains("stand-in build of the pinned files"), "the \(copy) \(name) build gets the pinned files", result)
+            expect(!result.output.contains("changed by hand"), "the \(copy) \(name) build gets nothing else", result)
+            // Changes that Git does not report: a marked file, an ignored one, and a commit.
+            let source = sandbox.work.appending(path: "Build/\(name.lowercased())/source")
+            try git("update-index", "--assume-unchanged", "meson.build", in: source)
+            for path in ["meson.build", "download/archive.tar.gz", "contrib/libdvdread/A99-added.patch"] {
+                try write("changed by hand", to: source.appending(path: path))
+            }
+            try git("add", "contrib", in: source)
+            try git("commit", "--quiet", "-m", "Added by hand", in: source)
         }
-        let source = sandbox.work.appending(path: "Source/\(name)-99.0.0-swiftrip")
-        try write("Finder", to: source.appending(path: "contrib/.DS_Store"))
-        for (path, before) in [("meson.build", "original"), ("contrib/added.patch", nil)] as [(String, String?)] {
-            let file = source.appending(path: path)
-            try write("mine", to: file)
-            let result = try build()
-            expect(result.status != 0 && !result.output.contains("stand-in build"), "\(name) with a different \(path) is not built", result)
-            expect(result.output.contains(path), "\(path) is named", result)
-            expect(try String(contentsOf: file, encoding: .utf8) == "mine\n", "\(path) is kept", result)
-            if let before { try write(before, to: file) } else { try FileManager.default.removeItem(at: file) }
-        }
-        let restored = try build()
-        expect(restored.output.contains("stand-in build"), "\(name) builds again once the files are put back", restored)
+        expect(try String(contentsOf: earlier, encoding: .utf8) == "changed by hand\n", "an earlier copy is kept", Result(status: 0, output: ""))
+
+        let moved = try build(pinned: handbrakeCommit)
+        expect(moved.status != 0 && moved.output.contains("revision mismatch") && !moved.output.contains("stand-in build"),
+               "\(name) is not built from another commit", moved)
     }
 }
 

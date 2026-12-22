@@ -5,7 +5,6 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 TOOLS_DIR="$ROOT_DIR"
 COMMON_SCRIPT="$SCRIPT_DIR/lib/common.zsh"
-SOURCE_DIR="$TOOLS_DIR/Source"
 BUILD_DIR="$TOOLS_DIR/Build/handbrake"
 TOOLS_ARCH="${SWIFTRIP_TOOLS_ARCH:-arm64}"
 ARTIFACTS_DIR="$TOOLS_DIR/Artifacts/macos-$TOOLS_ARCH"
@@ -40,7 +39,7 @@ elif [[ "$HANDBRAKE_VERSION" != "$PINNED_HANDBRAKE_VERSION" ||
     exit 1
 fi
 
-HANDBRAKE_SOURCE_DIR="$SOURCE_DIR/HandBrake-${HANDBRAKE_VERSION}-swiftrip"
+HANDBRAKE_SOURCE_DIR="$BUILD_DIR/source"
 LIBDVDREAD_PATCH="$HANDBRAKE_SOURCE_DIR/contrib/libdvdread/A03-macOS-hardened-runtime-dlopen.patch"
 
 ARCH_BUILD_DIR="$BUILD_DIR/$TOOLS_ARCH"
@@ -51,7 +50,7 @@ source "$COMMON_SCRIPT"
 
 echo "SwiftRip-Tools: build HandBrakeCLI"
 echo "Root:      $ROOT_DIR"
-echo "Source:    $SOURCE_DIR"
+echo "Source:    $HANDBRAKE_SOURCE_DIR"
 echo "Build:     $BUILD_DIR"
 echo "Artifacts: $ARTIFACTS_DIR"
 echo "Version:   $HANDBRAKE_VERSION"
@@ -61,11 +60,8 @@ echo "Arch:      $TOOLS_ARCH"
 assert_supported_tools_arch "$TOOLS_ARCH" "HandBrakeCLI"
 require_command git
 
-mkdir -p "$SOURCE_DIR"
 mkdir -p "$BUILD_DIR"
 mkdir -p "$ARTIFACTS_DIR"
-
-cd "$SOURCE_DIR"
 
 prepare_pinned_source HandBrake "$HANDBRAKE_SOURCE_DIR" "$HANDBRAKE_REPOSITORY_URL" \
     "$HANDBRAKE_SWIFTRIP_TAG" "$HANDBRAKE_SWIFTRIP_COMMIT"
