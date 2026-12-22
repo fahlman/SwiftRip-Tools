@@ -1,61 +1,36 @@
+# Never merged. On this branch only, this workflow runs each new test against the scripts
+# from before its fix, to show that the test catches the fault. It publishes nothing.
 name: Prepare Tool Update
+run-name: Compare the new tests with the old scripts
 
 on:
   workflow_dispatch:
-    inputs:
-      handbrake_version:
-        description: "HandBrake version to prepare, for example 1.11.2"
-        required: true
-        type: string
 
 permissions:
   contents: read
 
 jobs:
-  prepare:
-    name: Build Candidate Tool Packages
+  compare:
+    name: Compare the new tests with the old scripts
     runs-on: xcode-27
-    timeout-minutes: 360
+    timeout-minutes: 90
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Select Xcode
         run: Scripts/select-xcode.zsh
 
-      - name: Show Xcode version
-        run: xcodebuild -version
+      - name: Compare
+        run: ./old-script-check.zsh
 
-      - name: Install Metal toolchain
-        # HandBrake compiles Metal shaders. This does nothing if the selected
-        # Xcode already has the toolchain.
-        run: xcodebuild -downloadComponent MetalToolchain
-
-      - name: Install build dependencies
-        run: |
-          brew update
-          brew install autoconf automake cmake libtool meson nasm ninja pkg-config yasm
-
-      - name: Validate repository
-        run: Scripts/validate-repo.zsh
-
-      - name: Prepare candidate packages
-        run: |
-          Scripts/prepare-tool-update.zsh \
-            --handbrake-version "${{ inputs.handbrake_version }}" \
-            --output-dir PreparedToolUpdate
-
-      - name: Write job summary
+      - name: Keep the logs
         if: always()
-        run: |
-          if [[ -f PreparedToolUpdate/summary.md ]]; then
-            cat PreparedToolUpdate/summary.md >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      - name: Upload prepared update artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: swiftrip-tools-handbrake-${{ inputs.handbrake_version }}-prepared
-          path: PreparedToolUpdate/**
-          if-no-files-found: error
+          name: old-script-check
+          path: evidence/**
