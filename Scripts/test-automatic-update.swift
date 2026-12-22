@@ -322,11 +322,11 @@ try test("the update check never offers an older or unreadable version") { sandb
     try FileManager.default.createDirectory(at: upstream, withIntermediateDirectories: true)
     try git("init", "--quiet", "--initial-branch=main", in: upstream)
     try git("commit", "--quiet", "--allow-empty", "-m", "Release", in: upstream)
-    for tag in ["0.0.1", "99.0.0", "100.0.0-rc1"] { try git("tag", tag, in: upstream) }
+    for tag in ["0.0.1", "99.0.0", "100.0.0-rc1", "preview/101.0.0"] { try git("tag", tag, in: upstream) }
 
     func check(handbrakeTag: String) throws -> (result: Result, outputs: String) {
         try write("#!/bin/zsh\nprint -r -- '{\"tag_name\":\"\(handbrakeTag)\"}'", to: sandbox.fake.appending(path: "curl"), executable: true)
-        let outputs = sandbox.root.appending(path: "outputs-\(handbrakeTag)")
+        let outputs = sandbox.root.appending(path: "outputs-\(UUID().uuidString)")
         let result = try run(["Scripts/check-upstream-updates.zsh"], in: sandbox.work, environment: [
             "PATH": sandbox.fake.path + ":" + (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"),
             "FAKE_GH": sandbox.fake.path,
@@ -345,7 +345,7 @@ try test("the update check never offers an older or unreadable version") { sandb
     let withdrawn = try check(handbrakeTag: "0.0.1")
     expect(withdrawn.result.status == 0 && output("update_available", in: withdrawn.outputs) == "true",
            "a newer libdvdcss is offered", withdrawn.result)
-    expect(output("latest_libdvdcss_version", in: withdrawn.outputs) == "99.0.0", "a release candidate is ignored", withdrawn.result)
+    expect(output("latest_libdvdcss_version", in: withdrawn.outputs) == "99.0.0", "only a release tag counts", withdrawn.result)
     let pinned = output("current_handbrake_version", in: withdrawn.outputs)
     expect(pinned != nil && output("latest_handbrake_version", in: withdrawn.outputs) == pinned,
            "HandBrake stays at its pin", withdrawn.result)
@@ -353,6 +353,23 @@ try test("the update check never offers an older or unreadable version") { sandb
     expect(output("latest_handbrake_version", in: newer.outputs) == "99.0.0", "a newer HandBrake is offered", newer.result)
     let unreadable = try check(handbrakeTag: "nightly")
     expect(unreadable.result.status != 0 && unreadable.outputs.isEmpty, "an unreadable version stops the check", unreadable.result)
+
+    // An unreadable pin stops the check even when the other tool has an update.
+    for (script, name, handbrakeTag) in [("build-handbrakecli.zsh", "HANDBRAKE_VERSION", "0.0.1"),
+                                         ("build-libdvdcss.zsh", "LIBDVDCSS_VERSION", "99.0.0")] {
+        let file = sandbox.work.appending(path: "Scripts/\(script)")
+        let original = try String(contentsOf: file, encoding: .utf8)
+        let broken = original.replacing("\n\(name)=\"", with: "\n\(name)=\"nightly-")
+        try broken.write(to: file, atomically: false, encoding: .utf8)
+        let result = try check(handbrakeTag: handbrakeTag)
+        expect(broken != original && result.result.status != 0 && result.outputs.isEmpty,
+               "an unreadable \(name) stops the check", result.result)
+        try original.write(to: file, atomically: false, encoding: .utf8)
+    }
+
+    for tag in ["0.0.1", "99.0.0"] { try git("tag", "--delete", tag, in: upstream) }
+    let none = try check(handbrakeTag: "v99.0.0")
+    expect(none.result.status != 0 && none.outputs.isEmpty, "no libdvdcss release stops the check", none.result)
 }
 
 try test("the release, branch, and notification share one recorded commit") { sandbox in
