@@ -90,7 +90,8 @@ jobs:
     needs: [check, update]
     # GitHub skips a job when one it needs failed, unless its condition uses a
     # status function such as cancelled(). A job that times out can end as cancelled.
-    if: ${{ !cancelled() && (needs.update.result == 'failure' || needs.update.result == 'cancelled') }}
+    # When the version check fails, the update job is only skipped, so both count.
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
 
     steps:
@@ -103,10 +104,13 @@ jobs:
           issue_body=$(cat <<EOF
           The automatic SwiftRip upstream update failed.
 
-          - HandBrake: ${{ needs.check.outputs.latest_handbrake_version }}
-          - libdvdcss: ${{ needs.check.outputs.latest_libdvdcss_version }}
+          - Version check: ${{ needs.check.result }}
+          - Build and release: ${{ needs.update.result }}
+          - HandBrake: ${{ needs.check.outputs.latest_handbrake_version || 'not read' }}
+          - libdvdcss: ${{ needs.check.outputs.latest_libdvdcss_version || 'not read' }}
 
-          Inspect the failed workflow run before rerunning it.
+          Inspect the failed workflow run before rerunning it:
+          ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
           EOF
           )
 
