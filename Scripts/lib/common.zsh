@@ -162,22 +162,36 @@ source_git_retry() {
     return 1
 }
 
+# Prints the commit that `git ls-remote` listed for a ref, or nothing. Git also lists longer
+# refs that end in the same name, so only the exact one counts.
+listed_commit() {
+    local listing="$1"
+    local ref="$2"
+    local line
+
+    for line in "${(f)listing}"; do
+        if [[ "${line#*$'\t'}" == "$ref" ]]; then
+            print -r -- "${line%%$'\t'*}"
+        fi
+    done
+}
+
 # Prints the commit that a repository's tag names, or nothing if it has no such tag.
 # Fails if the repository could not be asked, which says nothing about the tag.
 source_tag_commit() {
     local repository_url="$1"
     local tag_name="$2"
-    local listing
+    local listing commit
 
     listing="$(source_git_retry ls-remote --tags "$repository_url" "refs/tags/$tag_name" "refs/tags/$tag_name^{}")" || return 1
-    # Git lists an annotated tag first and then, as ^{}, the commit it names.
-    listing="${listing##*$'\n'}"
-    print -r -- "${listing%%[[:space:]]*}"
+    # For an annotated tag, Git also lists the commit it names, as ^{}.
+    commit="$(listed_commit "$listing" "refs/tags/$tag_name^{}")"
+    print -r -- "${commit:-$(listed_commit "$listing" "refs/tags/$tag_name")}"
 }
 
-# Puts exactly the pinned commit in source_dir. A copy that is already there is used
-# again, unless files in it were changed or added: the build would not match its
-# recorded source. A build itself changes and adds none. Finder's files are harmless.
+# Checks out exactly the pinned commit into source_dir, which each build replaces like the
+# rest of its output. No copy is used twice: Git can miss changed files, and HandBrake
+# builds from archives left in its copy even when their checksums are wrong.
 prepare_pinned_source() {
     local label="$1"
     local source_dir="$2"
@@ -185,31 +199,10 @@ prepare_pinned_source() {
     local tag="$4"
     local commit="$5"
     local actual_commit
-    local changes
 
-    if [[ -d "$source_dir/.git" ]]; then
-        echo "Using existing source: $source_dir"
-        changes="$(git -C "$source_dir" status --porcelain --untracked-files=all -- . ':(exclude,glob)**/.DS_Store')"
-        if [[ -n "$changes" ]]; then
-            echo "ERROR: These $label source files were changed or added. Move the folder away to build the pinned source:" >&2
-            echo "$source_dir" >&2
-            echo "$changes" >&2
-            exit 1
-        fi
-        actual_commit="$(git -C "$source_dir" rev-parse HEAD)"
-        if [[ "$actual_commit" != "$commit" ]]; then
-            echo "Existing $label source is not the pinned SwiftRip revision; refreshing..."
-            rm -rf "$source_dir"
-        fi
-    elif [[ -e "$source_dir" ]]; then
-        echo "Removing non-Git $label source directory: $source_dir"
-        rm -rf "$source_dir"
-    fi
-
-    if [[ ! -d "$source_dir/.git" ]]; then
-        echo "Cloning SwiftRip $label source..."
-        git clone --depth 1 --branch "$tag" "$repository_url" "$source_dir"
-    fi
+    echo "Checking out SwiftRip $label source..."
+    rm -rf "$source_dir"
+    git clone --depth 1 --branch "$tag" "$repository_url" "$source_dir"
 
     actual_commit="$(git -C "$source_dir" rev-parse HEAD)"
     if [[ "$actual_commit" != "$commit" ]]; then

@@ -18,6 +18,7 @@ let fakeSync = """
 #!/bin/zsh
 set -eu
 source "${0:A:h}/lib/common.zsh"
+print sync >> "$FAKE_GH/log"
 while (( $# )); do
     case $1 in
         --handbrake-version) HANDBRAKE_VERSION=$2 ;;
@@ -53,6 +54,13 @@ print -r -- "${GH_TOKEN-}${GITHUB_TOKEN-}${SWIFTRIP_AUTOMATION_TOKEN-}" > "$FAKE
 if [[ -f "$FAKE_GH/move-main-during-build" ]]; then
     export GIT_DIR="$FAKE_ORIGIN"
     git update-ref refs/heads/main "$(git commit-tree 'main^{tree}' -p main -m Meanwhile)"
+fi
+if [[ -f "$FAKE_GH/commit-during-build" ]]; then
+    git -C "${0:A:h}" commit --quiet --allow-empty -m Meanwhile
+fi
+if [[ -f "$FAKE_GH/stage-during-build" ]]; then
+    print Meanwhile >> "${0:A:h}/../README.md"
+    git -C "${0:A:h}/.." add README.md
 fi
 """
 
@@ -145,12 +153,13 @@ case "$method $url" in
 esac
 """
 
-// Makes a push succeed on the server while reporting failure.
+// Makes a push succeed on the server while reporting failure, or a status check fail.
 let fakeGit = """
 #!/bin/zsh
+[[ -f "$FAKE_GH/fail-status" && "$*" == *" status --porcelain "* ]] && exit 128
 /usr/bin/git "$@"
 result=$?
-[[ -f "$FAKE_GH/lose-push" && "$*" == *"push origin HEAD:main" ]] && exit 1
+[[ -f "$FAKE_GH/lose-push" && "$*" == *" push origin "*":refs/heads/main" ]] && exit 1
 exit $result
 """
 
@@ -554,14 +563,20 @@ try test("a publish whose response is lost is verified and completed") { sandbox
     expect(tagged == head, "the branch takes the tagged commit", result)
 }
 
-try test("a build stops when source files were changed or added") { sandbox in
-    // Stands in for both source repositories, with a build that only says it started.
+try test("a build uses only the pinned source, whatever an earlier copy holds") { sandbox in
+    // Stands in for both source repositories, with a build that prints what it was given.
     let fork = sandbox.root.appending(path: "fork")
     let standIn = fork.appending(path: "configure")
-    try write("#!/bin/zsh\necho stand-in build\nexit 1", to: standIn, executable: true)
-    try write("original", to: fork.appending(path: "meson.build"))
+    try write("""
+        #!/bin/zsh
+        if [[ $1 == setup ]]; then cd "$3"; fi
+        print -r -- "stand-in build of $(cat meson.build contrib/libdvdread/* download/*(N))"
+        exit 1
+        """, to: standIn, executable: true)
+    try write("the pinned files", to: fork.appending(path: "meson.build"))
     try write("@executable_path/../Frameworks/libdvdcss.2.dylib",
               to: fork.appending(path: "contrib/libdvdread/A03-macOS-hardened-runtime-dlopen.patch"))
+    try write("download/", to: fork.appending(path: ".gitignore"))
     try git("init", "--quiet", "--initial-branch=main", in: fork)
     try git("add", "--all", in: fork)
     try git("commit", "--quiet", "-m", "Source", in: fork)
@@ -570,31 +585,35 @@ try test("a build stops when source files were changed or added") { sandbox in
 
     let sources = try sandbox.sources(handbrake: commit, libdvdcss: commit, libdvdcssVersion: "99.0.0")
     for (script, name) in [("build-handbrakecli.zsh", "HandBrake"), ("build-libdvdcss.zsh", "libdvdcss")] {
-        func build() throws -> Result {
+        func build(pinned file: URL = sources) throws -> Result {
             try run(["Scripts/\(script)"], in: sandbox.work, environment: [
-                "SWIFTRIP_TOOLS_SOURCES": sources.path,
+                "SWIFTRIP_TOOLS_SOURCES": file.path,
                 "SWIFTRIP_\(name.uppercased())_REPOSITORY_URL": fork.path,
                 "MESON_CMD": standIn.path,
                 "NINJA_CMD": "true",
             ])
         }
-        for copy in ["new", "existing"] {
+        // Builds used to keep their copies here, so one may hold someone's work.
+        let earlier = sandbox.work.appending(path: "Source/\(name)-99.0.0-swiftrip/meson.build")
+        try write("changed by hand", to: earlier)
+        for copy in ["first", "second"] {
             let result = try build()
-            expect(result.output.contains("stand-in build"), "\(name) builds from a \(copy) copy", result)
+            expect(result.output.contains("stand-in build of the pinned files"), "the \(copy) \(name) build gets the pinned files", result)
+            expect(!result.output.contains("changed by hand"), "the \(copy) \(name) build gets nothing else", result)
+            // Changes that Git does not report: a marked file, an ignored one, and a commit.
+            let source = sandbox.work.appending(path: "Build/\(name.lowercased())/source")
+            try git("update-index", "--assume-unchanged", "meson.build", in: source)
+            for path in ["meson.build", "download/archive.tar.gz", "contrib/libdvdread/A99-added.patch"] {
+                try write("changed by hand", to: source.appending(path: path))
+            }
+            try git("add", "contrib", in: source)
+            try git("commit", "--quiet", "-m", "Added by hand", in: source)
         }
-        let source = sandbox.work.appending(path: "Source/\(name)-99.0.0-swiftrip")
-        try write("Finder", to: source.appending(path: "contrib/.DS_Store"))
-        for (path, before) in [("meson.build", "original"), ("contrib/added.patch", nil)] as [(String, String?)] {
-            let file = source.appending(path: path)
-            try write("mine", to: file)
-            let result = try build()
-            expect(result.status != 0 && !result.output.contains("stand-in build"), "\(name) with a different \(path) is not built", result)
-            expect(result.output.contains(path), "\(path) is named", result)
-            expect(try String(contentsOf: file, encoding: .utf8) == "mine\n", "\(path) is kept", result)
-            if let before { try write(before, to: file) } else { try FileManager.default.removeItem(at: file) }
-        }
-        let restored = try build()
-        expect(restored.output.contains("stand-in build"), "\(name) builds again once the files are put back", restored)
+        expect(try String(contentsOf: earlier, encoding: .utf8) == "changed by hand\n", "an earlier copy is kept", Result(status: 0, output: ""))
+
+        let moved = try build(pinned: sandbox.sources(libdvdcssVersion: "99.0.0"))
+        expect(moved.status != 0 && moved.output.contains("revision mismatch") && !moved.output.contains("stand-in build"),
+               "\(name) is not built from another commit", moved)
     }
 }
 
@@ -634,6 +653,13 @@ try test("only the branch's latest commit is ever published") { sandbox in
     try git("commit", "--quiet", "--all", "-m", "Not reviewed", in: sandbox.work)
     try expectRefused("with a commit of its own")
     try git("reset", "--quiet", "--hard", "HEAD~1", in: sandbox.work)
+    let added = sandbox.work.appending(path: "Notes/Added.md")
+    try write("Not committed", to: added)
+    try expectRefused("with a new file")
+    try FileManager.default.removeItem(at: added)
+    try sandbox.set("fail-status")
+    try expectRefused("whose state cannot be read")
+    try sandbox.clear("fail-status")
     try git("update-ref", "refs/heads/main",
             try git("commit-tree", "main^{tree}", "-p", "main", "-m", "Meanwhile", in: sandbox.origin),
             in: sandbox.origin)
@@ -647,6 +673,31 @@ try test("a branch that moved during the build stops before publishing") { sandb
     let latest = try git("log", "-1", "--format=%s", "main", in: sandbox.origin)
     expect(latest == "Meanwhile", "the branch keeps the other commit", result)
     expect(sandbox.uploads == 0 && !sandbox.dispatched, "nothing is uploaded or sent", result)
+}
+
+for change in ["commit", "stage"] {
+    try test("a checkout with a \(change) during the build stops before publishing") { sandbox in
+        try sandbox.set("\(change)-during-build")
+        let head = try sandbox.head()
+        let result = try sandbox.publish()
+        try expectStopped(sandbox, result, head: head)
+        let tag = try sandbox.tagCommit()
+        expect(result.output.contains("Nothing was published") && tag.isEmpty, "nothing is tagged", result)
+        expect(!sandbox.contents("log").contains("POST"), "no release is made", result)
+    }
+}
+
+try test("a longer ref that ends like the branch or tag is not mistaken for it") { sandbox in
+    let other = try git("commit-tree", "main^{tree}", "-m", "Other", in: sandbox.origin)
+    for ref in ["refs/heads/main", "refs/tags/\(releaseTag)"] {
+        // Git lists these first.
+        try git("update-ref", "refs/another/\(ref)", other, in: sandbox.origin)
+    }
+    let result = try sandbox.publish()
+    expect(result.status == 0 && sandbox.dispatched, "publishing succeeds", result)
+    let tagged = try sandbox.tagCommit()
+    let head = try sandbox.head()
+    expect(tagged == head, "the branch takes the tagged commit", result)
 }
 
 try test("a branch that changes during publication is left for a person") { sandbox in
