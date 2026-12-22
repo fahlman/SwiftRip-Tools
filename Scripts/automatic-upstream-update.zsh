@@ -252,6 +252,28 @@ require_unpublished_release() {
     fi
 }
 
+# What this checkout holds becomes the release and then the branch, so it must start
+# as exactly the branch's latest commit, and the branch must still be there at the end.
+START_REVISION="$(git -C "$ROOT_DIR" rev-parse HEAD)"
+require_latest_branch() {
+    local branch_commit
+
+    if ! branch_commit="$(remote_commit "refs/heads/$TARGET_BRANCH")"; then
+        echo "ERROR: Could not read $TARGET_BRANCH. Nothing was published." >&2
+        exit 1
+    fi
+    if [[ "$branch_commit" != "$START_REVISION" ]]; then
+        echo "ERROR: This update started from $START_REVISION, but $TARGET_BRANCH is at ${branch_commit:-no commit}." >&2
+        echo "Nothing was published. Run the update again from the latest $TARGET_BRANCH." >&2
+        exit 1
+    fi
+}
+
+if [[ -n "$(git -C "$ROOT_DIR" status --porcelain --untracked-files=no)" ]]; then
+    echo "ERROR: This checkout has changes that are not committed. Nothing was published." >&2
+    exit 1
+fi
+require_latest_branch
 require_unpublished_release
 SOURCE_METADATA="$WORK_DIR/source.env"
 SWIFTRIP_AUTOMATION_TOKEN="$AUTOMATION_TOKEN" \
@@ -332,11 +354,7 @@ TOOLS_REVISION="$(git -C "$ROOT_DIR" rev-parse HEAD)"
 # The branch takes the new pins only after the release is verified, so it never
 # names a package that cannot be downloaded.
 require_unpublished_release
-git -C "$ROOT_DIR" fetch origin "$TARGET_BRANCH"
-if ! git -C "$ROOT_DIR" merge-base --is-ancestor FETCH_HEAD HEAD; then
-    echo "ERROR: $TARGET_BRANCH moved during the build. Nothing was published; run the update again." >&2
-    exit 1
-fi
+require_latest_branch
 
 typeset -a packages
 packages=("${package_paths[@]}")

@@ -50,6 +50,10 @@ sha="$(sha256_file "$output/Packages/fake.tar.gz")"
 url="https://github.com/fahlman/SwiftRip-Tools/releases/download/$version/fake.tar.gz"
 print -r -- "{\\"version\\":\\"$version\\",\\"artifactName\\":\\"fake.tar.gz\\",\\"url\\":\\"$url\\",\\"sha256\\":\\"$sha\\"}" > "$output/Manifest/swiftrip-tools.json"
 print -r -- "notes" > "$output/ReleaseNotes/$version.md"
+if [[ -f "$FAKE_GH/move-main-during-build" ]]; then
+    export GIT_DIR="$FAKE_ORIGIN"
+    git update-ref refs/heads/main "$(git commit-tree 'main^{tree}' -p main -m Meanwhile)"
+fi
 """
 
 // $FAKE_GH holds one folder per fake release, named by its ID, and the switches
@@ -582,14 +586,33 @@ try test("a tag that appears after the last check blocks publication") { sandbox
     expect(tag == head && sandbox.draft() == "true", "the tag is unmoved and nothing is published", result)
 }
 
-try test("a branch that moved during the build stops before publishing") { sandbox in
+try test("only the branch's latest commit is ever published") { sandbox in
+    func expectRefused(_ why: String) throws {
+        let head = try sandbox.head()
+        let result = try sandbox.publish()
+        try expectStopped(sandbox, result, head: head)
+        expect(result.output.contains("Nothing was published"), "a checkout \(why) is refused", result)
+        expect(sandbox.contents("log").isEmpty, "a checkout \(why) is refused before anything else", result)
+    }
+    let readme = sandbox.work.appending(path: "README.md")
+    try write("Not committed", to: readme)
+    try expectRefused("with an edited file")
+    try git("commit", "--quiet", "--all", "-m", "Not reviewed", in: sandbox.work)
+    try expectRefused("with a commit of its own")
+    try git("reset", "--quiet", "--hard", "HEAD~1", in: sandbox.work)
     try git("update-ref", "refs/heads/main",
             try git("commit-tree", "main^{tree}", "-p", "main", "-m", "Meanwhile", in: sandbox.origin),
             in: sandbox.origin)
-    let head = try sandbox.head()
+    try expectRefused("behind the branch")
+}
+
+try test("a branch that moved during the build stops before publishing") { sandbox in
+    try sandbox.set("move-main-during-build")
     let result = try sandbox.publish()
-    try expectStopped(sandbox, result, head: head)
-    expect(sandbox.uploads == 0, "nothing is uploaded", result)
+    expect(result.status != 0 && result.output.contains("Nothing was published"), "publishing stops", result)
+    let latest = try git("log", "-1", "--format=%s", "main", in: sandbox.origin)
+    expect(latest == "Meanwhile", "the branch keeps the other commit", result)
+    expect(sandbox.uploads == 0 && !sandbox.dispatched, "nothing is uploaded or sent", result)
 }
 
 try test("a branch that changes during publication is left for a person") { sandbox in
