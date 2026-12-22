@@ -28,7 +28,8 @@ extension Sandbox {
 
                 var given = settings
                 for setting in step.matches(of: #/\n          ([A-Z_]+): \$\{\{ (\S+) \}\}/#) {
-                    given[String(setting.1)] = try #require(values[String(setting.2)], "\(setting.2) means nothing in \(name)")
+                    let value: String = try #require(values[String(setting.2)], "\(setting.2) means nothing in \(name)")
+                    given[String(setting.1)] = value
                 }
                 let words = try command.replacing("\\\n", with: " ").split(separator: " ").map { word in
                     guard let variable = word.wholeMatch(of: #/"\$([A-Z_]+)"/#) else { return String(word) }
