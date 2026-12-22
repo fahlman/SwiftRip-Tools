@@ -89,7 +89,8 @@ else
         echo "ERROR: The package could not be downloaded: $ARTIFACT_URL" >&2
         exit "$PACKAGE_UNAVAILABLE_STATUS"
     fi
-    require_pinned_package "$STAGING_DIR/download"
+    # The exit is needed: zsh skips the clean-up when a failing function ends the script.
+    require_pinned_package "$STAGING_DIR/download" || exit 1
     mv "$STAGING_DIR/download" "$PACKAGE_PATH"
 fi
 
