@@ -21,24 +21,8 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v6
 
-      - name: Select Xcode
-        run: Scripts/select-xcode.zsh
-
-      - name: Show Xcode version
-        run: xcodebuild -version
-
-      - name: Install Metal toolchain
-        # HandBrake compiles Metal shaders. This does nothing if the selected
-        # Xcode already has the toolchain.
-        run: xcodebuild -downloadComponent MetalToolchain
-
-      - name: Install build dependencies
-        run: |
-          brew update
-          brew install autoconf automake cmake libtool meson nasm ninja pkg-config yasm
-
-      - name: Validate repository
-        run: Scripts/validate-repo.zsh
+      - name: Prepare to build
+        uses: ./.github/actions/prepare-build
 
       - name: Prepare candidate packages
         run: |
