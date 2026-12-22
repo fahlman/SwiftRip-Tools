@@ -259,6 +259,7 @@ while (( $# )); do
     shift
 done
 print HandBrake >> "$FAKE/builds"
+print -r -- "$(git rev-parse HEAD)$(git status --porcelain --ignored)" >> "$FAKE/sources"
 print -r -- "${GH_TOKEN-}${GITHUB_TOKEN-}${SWIFTRIP_AUTOMATION_TOKEN-}${CPATH-}${LIBRARY_PATH-}${SDKROOT-}" >> "$FAKE/build-settings"
 if [[ -f "$FAKE/fail-build" || -f "$FAKE/fail-handbrake" ]]; then exit 1; fi
 if [[ -f "$FAKE/move-main-during-build" ]]; then
@@ -287,6 +288,7 @@ private let fakeMeson = """
 set -eu
 [[ $1 == setup && $4 == --prefix ]]
 print libdvdcss >> "$FAKE/builds"
+print -r -- "$(git -C "$3" rev-parse HEAD)$(git -C "$3" status --porcelain --ignored)" >> "$FAKE/sources"
 print -r -- "${GH_TOKEN-}${GITHUB_TOKEN-}${SWIFTRIP_AUTOMATION_TOKEN-}${CPATH-}${LIBRARY_PATH-}${SDKROOT-}" >> "$FAKE/build-settings"
 if [[ -f "$FAKE/fail-build" ]]; then exit 1; fi
 mkdir -p "$2"

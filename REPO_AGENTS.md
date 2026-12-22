@@ -142,6 +142,8 @@ command here asks for every check on every commit.
   `Manifest/` owns the package URL and checksum, and the source pins. `Build/`,
   `Artifacts/`, `Packages/`, and `PreparedToolUpdate/` contain generated outputs,
   including the sources each build checks out; do not treat them as source changes.
+  A build removes its source when it ends, and stops if a copy is already there, which
+  may hold someone's changes.
   `Source/` can hold copies from before #47, which nothing uses.
 - In the package, `ToolScripts` holds everything the commands do and
   `swiftrip-tools` only starts them. `Commands.swift` alone reads the command line.
