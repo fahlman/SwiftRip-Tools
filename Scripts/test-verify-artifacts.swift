@@ -23,11 +23,11 @@ func run(_ arguments: [String]) throws -> (status: Int32, output: String) {
     return (process.terminationStatus, String(decoding: data, as: UTF8.self))
 }
 
-func compile(_ source: String, to name: String, slices: [String], options: [String] = []) throws {
+func compile(_ source: String, to name: String, in folder: URL = artifacts, slices: [String], options: [String] = []) throws {
     let file = root.appending(path: "\(name).c")
     try source.write(to: file, atomically: false, encoding: .utf8)
     let result = try run(["xcrun", "clang", "-mmacosx-version-min=11.0"] + slices.flatMap { ["-arch", $0] }
-        + options + [file.path, "-o", artifacts.appending(path: name).path])
+        + options + [file.path, "-o", folder.appending(path: name).path])
     guard result.status == 0 else { fatalError("Could not compile \(name): \(result.output)") }
 }
 
@@ -73,18 +73,9 @@ for (handbrake, libdvdcss, rejected) in [
 
 // A library the build machine has and a user's Mac does not.
 for name in ["/Users/builder/lib/libextra.dylib", "@rpath/libextra.dylib", "/opt/homebrew/lib/libextra.dylib"] {
-    let stub = root.appending(path: "libextra.tbd")
-    try """
-        --- !tapi-tbd
-        tbd-version: 4
-        targets: [ arm64-macos ]
-        install-name: '\(name)'
-        exports:
-          - targets: [ arm64-macos ]
-            symbols: [ _extra ]
-        ...
-        """.write(to: stub, atomically: false, encoding: .utf8)
-    let link = ["-Wl,-needed_library,\(stub.path)"]
+    try compile("int extra(void) { return 0; }", to: "libextra.dylib", in: root, slices: arm,
+                options: ["-dynamiclib", "-install_name", name])
+    let link = ["-Wl,-needed_library,\(root.appending(path: "libextra.dylib").path)"]
     for (binary, result) in [
         ("HandBrakeCLI", try verify(handbrake: arm, libdvdcss: arm, handbrakeOptions: link)),
         ("libdvdcss.2.dylib", try verify(handbrake: arm, libdvdcss: arm, libdvdcssOptions: link)),
