@@ -20,4 +20,7 @@ without "the publisher's own pins" PublishTests $package $S/Publish.swift 's/try
 without 'a sign-in for GitHub only' PublishTests $settings $S/Context.swift 's/"http.https:\/\/github.com\/.extraheader"/"http.extraheader"/'
 without "the job's own token for publishing" PublishTests $settings $U '/id: publish/,/HANDBRAKE/s/github.token/secrets.SWIFTRIP_AUTOMATION_TOKEN/'
 without 'the right name for a result' PublishTests 'the release, branch and notice share one recorded commit' $U 's/steps.publish.outputs.release/steps.publish.outputs.name/'
+without 'comparing the files themselves' PublishTests 'only the branch'"'"'s latest commit is ever published' $S/Checkout.swift 's/try withNewIndex\(holding: "HEAD"\) \{ try \$0\.capture(.*) \}$/try capture\1/'
+without 'moving the checkout only from where it started' PublishTests 'a commit that takes the pins with something else is not published' $S/Publish.swift 's/"update-ref", "HEAD", revision, start/"update-ref", "HEAD", revision/'
+without 'new files when preparing' PublishTests 'a prepared folder that disagrees with itself is not published' $S/Prepare.swift 's/uncommittedChanges\(\)\.isEmpty/capture("git", ["diff", "HEAD"]).isEmpty/'
 git checkout -q -- Scripts .github; echo "problems: $bad"; exit $(( bad > 0 ))

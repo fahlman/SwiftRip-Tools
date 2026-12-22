@@ -42,22 +42,29 @@ struct Publisher {
 
         try sources.write(to: context.sourcesFile)
         try manifest.write(to: context.manifestFile)
+        // The release holds the starting commit and these pins as just written. Nothing else
+        // that is in this checkout, or comes into it, can be in the release.
+        let pins = ["Manifest/swiftrip-tools.json", "Manifest/sources.json"]
+        let pinned = try context.tree(of: start, with: pins)
         try context.validateRepository()
 
         // The branch takes the new pins only after the release is verified, so it never
         // names a package that cannot be downloaded.
         context.say("Committing updated SwiftRip-Tools pins...")
-        let pins = ["Manifest/swiftrip-tools.json", "Manifest/sources.json"]
-        if try context.status(of: "git", ["diff", "--quiet", "HEAD", "--"] + pins) == 0 {
+        let revision: String
+        if try context.capture("git", ["rev-parse", "\(start)^{tree}"]) == pinned {
             context.say("SwiftRip-Tools pins are already committed.")
+            revision = start
         } else {
-            try context.makeCommit("Update HandBrake \(release.handbrake) and libdvdcss \(release.libdvdcss)", in: context.root, only: pins)
+            revision = try context.capture("git", automationIdentity + [
+                "commit-tree", pinned, "-p", start, "-m", "Update HandBrake \(release.handbrake) and libdvdcss \(release.libdvdcss)",
+            ])
         }
-        let revision = try context.head(of: context.root)
-        // Only the pins may come between the commit the package was built from and this one.
-        guard try revision == start || context.capture("git", ["rev-parse", "\(revision)^@"]) == start else {
+        // This moves the checkout to that commit, and fails if anything else has moved it.
+        guard (try? git("update-ref", "HEAD", revision, start)) != nil else {
             throw ScriptError("Another commit was made in this checkout meanwhile. Nothing was published.")
         }
+        try context.run("git", ["update-index", "--"] + pins)
 
         context.say("Creating a draft of release \(release.name)...")
         guard let created = try? api("--method", "POST", releases, "-f", "tag_name=\(release.name)", "-f", "name=\(release.name)",
@@ -142,7 +149,7 @@ struct Publisher {
     /// What this checkout holds becomes the release and then the branch, so it must be
     /// exactly the branch's latest commit. Returns that commit.
     private func requireLatestBranch() throws -> String {
-        guard let changes = try? context.capture("git", ["status", "--porcelain", "--untracked-files=all"]),
+        guard let changes = try? context.uncommittedChanges(),
               let revision = try? context.head(of: context.root) else {
             throw ScriptError("Could not read the state of this checkout. Nothing was published.")
         }

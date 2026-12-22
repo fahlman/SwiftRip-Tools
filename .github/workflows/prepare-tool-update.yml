@@ -21,3 +21,14 @@ jobs:
           persist-credentials: false
       - run: Scripts/select-xcode.zsh
       - run: ./without-each-part.zsh
+
+  publisher:
+    name: "Run #49's tests with its script from before the last fix"
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: Scripts/select-xcode.zsh
+      - run: ./with-old-publisher.zsh
