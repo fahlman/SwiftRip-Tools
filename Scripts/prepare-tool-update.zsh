@@ -143,7 +143,7 @@ case "$OUTPUT_DIR" in
         OUTPUT_DIR="$ROOT_DIR/$OUTPUT_DIR"
         ;;
 esac
-# The output folder is replaced below, so it must be this script's own.
+# Only this script's own folder may be replaced. This early check saves the lookups.
 if [[ "$OUTPUT_DIR" != "$DEFAULT_OUTPUT_DIR" && ( -e "$OUTPUT_DIR" || -L "$OUTPUT_DIR" ) ]]; then
     echo "ERROR: The output folder already exists, and preparing would replace it: $OUTPUT_DIR" >&2
     exit 1
@@ -218,8 +218,17 @@ fi
 require_supplied_commit libdvdcss "${SWIFTRIP_LIBDVDCSS_SWIFTRIP_COMMIT:-}" "$LIBDVDCSS_SWIFTRIP_COMMIT"
 echo "libdvdcss fork commit: $LIBDVDCSS_SWIFTRIP_COMMIT"
 
-rm -rf "$OUTPUT_DIR"
-mkdir -p "$OUTPUT_DIR/Manifest" "$OUTPUT_DIR/Packages" "$OUTPUT_DIR/ReleaseNotes"
+# Something may have made the folder during the lookups. mkdir without -p then fails,
+# so only a folder this run made is ever used.
+if [[ "$OUTPUT_DIR" == "$DEFAULT_OUTPUT_DIR" ]]; then
+    rm -rf "$DEFAULT_OUTPUT_DIR"
+fi
+mkdir -p "${OUTPUT_DIR:h}"
+if ! mkdir "$OUTPUT_DIR"; then
+    echo "ERROR: The output folder could not be made, so nothing was built: $OUTPUT_DIR" >&2
+    exit 1
+fi
+mkdir "$OUTPUT_DIR/Manifest" "$OUTPUT_DIR/Packages" "$OUTPUT_DIR/ReleaseNotes"
 
 typeset -A package_sha_by_arch
 typeset -A package_name_by_arch
