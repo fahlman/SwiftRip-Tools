@@ -32,7 +32,7 @@ Generated tool artifacts are intentionally not committed to Git. On a clean chec
 Scripts/bootstrap-tools.zsh
 ```
 
-The bootstrap script first verifies any existing local artifacts. If they are missing or invalid, it tries to download the pinned tool package for the selected architecture. If the package is unavailable, it falls back to building the tools locally:
+The bootstrap script restores the pinned tool package for the selected architecture, downloading it if it is not already in `Packages/`. That replaces any existing local artifacts, including a local build. If the package cannot be downloaded, it falls back to building the tools locally. If the package is there but is not the pinned one, or fails verification, it stops and leaves the existing artifacts alone. Either way, the tools are at:
 
 - `Artifacts/macos-arm64/HandBrakeCLI`
 - `Artifacts/macos-arm64/libdvdcss.2.dylib`

@@ -28,8 +28,9 @@ GitHub repository is `fahlman/SwiftRip-Tools`. Read `README.md`,
 
 ## Existing commands
 
-- `Scripts/bootstrap-tools.zsh` verifies existing artifacts, else fetches the
-  pinned package, else builds. `--force` builds from source.
+- `Scripts/bootstrap-tools.zsh` restores the pinned package, replacing existing
+  artifacts. It builds only if the package cannot be downloaded, and stops if the
+  package is wrong. `--force` builds from source.
 - `Scripts/verify-swiftrip-tools.zsh` checks the generated artifacts, linkage,
   and app-bundle loader path, and that each binary contains only arm64. It
   prints each binary's minimum macOS and SDK without enforcing them.
