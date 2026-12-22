@@ -596,18 +596,23 @@ try test("a build uses only the pinned source, whatever an earlier copy holds") 
         // Builds used to keep their copies here, so one may hold someone's work.
         let earlier = sandbox.work.appending(path: "Source/\(name)-99.0.0-swiftrip/meson.build")
         try write("changed by hand", to: earlier)
-        for copy in ["first", "second"] {
+        for copy in ["first", "second", "third"] {
             let result = try build()
             expect(result.output.contains("stand-in build of the pinned files"), "the \(copy) \(name) build gets the pinned files", result)
             expect(!result.output.contains("changed by hand"), "the \(copy) \(name) build gets nothing else", result)
-            // Changes that Git does not report: a marked file, an ignored one, and a commit.
+            // First, changes that Git does not report: a marked file and an ignored one. The
+            // commit waits a turn, since a script that noticed it would start over and pass.
             let source = sandbox.work.appending(path: "Build/\(name.lowercased())/source")
-            try git("update-index", "--assume-unchanged", "meson.build", in: source)
-            for path in ["meson.build", "download/archive.tar.gz", "contrib/libdvdread/A99-added.patch"] {
-                try write("changed by hand", to: source.appending(path: path))
+            if copy == "first" {
+                try git("update-index", "--assume-unchanged", "meson.build", in: source)
+                for path in ["meson.build", "download/archive.tar.gz"] {
+                    try write("changed by hand", to: source.appending(path: path))
+                }
+            } else {
+                try write("changed by hand", to: source.appending(path: "contrib/libdvdread/A99-added.patch"))
+                try git("add", "contrib", in: source)
+                try git("commit", "--quiet", "-m", "Added by hand", in: source)
             }
-            try git("add", "contrib", in: source)
-            try git("commit", "--quiet", "-m", "Added by hand", in: source)
         }
         expect(try String(contentsOf: earlier, encoding: .utf8) == "changed by hand\n", "an earlier copy is kept", Result(status: 0, output: ""))
 

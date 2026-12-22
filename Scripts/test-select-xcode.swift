@@ -6,15 +6,26 @@
 import Foundation
 
 let script = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "select-xcode.zsh")
+/// The version and build the script names, so that a newer Xcode changes only the script.
+func named(_ setting: String) throws -> String {
+    let lines = try String(contentsOf: script, encoding: .utf8).split(separator: "\n")
+    guard let line = lines.first(where: { $0.hasPrefix("\(setting)=\"") }) else {
+        print("FAIL: select-xcode.zsh does not set \(setting)")
+        exit(1)
+    }
+    return String(line.dropFirst(setting.count + 2).dropLast())
+}
+let version = try named("XCODE_VERSION")
+let reviewedBuild = try named("XCODE_BUILD")
 let root = FileManager.default.temporaryDirectory.appending(path: "select-xcode-test-\(UUID().uuidString)")
 
 func select(_ name: String, build: String?) throws -> (status: Int32, exported: String) {
     let applications = root.appending(path: name)
-    let binaries = applications.appending(path: "Xcode_27.3.app/Contents/Developer/usr/bin")
+    let binaries = applications.appending(path: "Xcode_\(version).app/Contents/Developer/usr/bin")
     try FileManager.default.createDirectory(at: binaries, withIntermediateDirectories: true)
     if let build {
         let xcodebuild = binaries.appending(path: "xcodebuild")
-        try "#!/bin/zsh\nprint 'Xcode 27.3'\nprint 'Build version \(build)'\n"
+        try "#!/bin/zsh\nprint 'Xcode \(version)'\nprint 'Build version \(build)'\n"
             .write(to: xcodebuild, atomically: false, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: xcodebuild.path)
     }
@@ -35,13 +46,13 @@ func select(_ name: String, build: String?) throws -> (status: Int32, exported: 
 defer { try? FileManager.default.removeItem(at: root) }
 
 let missing = try select("missing", build: nil)
-let wrong = try select("wrong", build: "27B52")
-let right = try select("right", build: "27C47")
+let wrong = try select("wrong", build: "\(reviewedBuild)a")
+let right = try select("right", build: reviewedBuild)
 
 guard missing.status != 0, missing.exported.isEmpty,
       wrong.status != 0, wrong.exported.isEmpty,
       right.status == 0, right.exported.hasPrefix("DEVELOPER_DIR="),
-      right.exported.contains("right/Xcode_27.3.app/Contents/Developer")
+      right.exported.contains("right/Xcode_\(version).app/Contents/Developer")
 else {
     print("FAIL: missing \(missing), wrong build \(wrong), right build \(right)")
     exit(1)

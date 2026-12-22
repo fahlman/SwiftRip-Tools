@@ -19,7 +19,7 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Prepare to build
         uses: ./.github/actions/prepare-build
@@ -38,7 +38,7 @@ jobs:
           fi
 
       - name: Upload prepared update artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: swiftrip-tools-handbrake-${{ inputs.handbrake_version }}-prepared
           path: PreparedToolUpdate/**

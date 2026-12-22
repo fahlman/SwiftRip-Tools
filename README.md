@@ -2,7 +2,7 @@
 
 SwiftRip-Tools is the separate build/package workspace for the command-line tools used by SwiftRip.app.
 
-Its job is to produce known-good, signed, app-bundled artifacts such as:
+Its job is to produce known-good artifacts for SwiftRip to bundle and sign with the app, such as:
 
 - HandBrakeCLI
 - libdvdcss.2.dylib
@@ -30,7 +30,7 @@ The bootstrap script restores the pinned tool package for the selected architect
 - `Artifacts/macos-arm64/HandBrakeCLI`
 - `Artifacts/macos-arm64/libdvdcss.2.dylib`
 
-The tools are built for Apple silicon only, with macOS 27 as the minimum. Intel builds were retired because macOS 27 does not run on Intel Macs; Intel packages that were already published stay available from their releases. `SOURCE_OFFER.md` lists the commit to rebuild each earlier release from and the sources it pins.
+The tools are now built for Apple silicon only, with macOS 27 as the minimum. A package without `-macos-27.0` in its name was built before that, for an earlier macOS; verification prints the minimum of each tool. Intel builds were retired because macOS 27 does not run on Intel Macs; Intel packages that were already published stay available from their releases. `SOURCE_OFFER.md` lists the commit to rebuild each earlier release from and the sources it pins.
 
 Force a rebuild with:
 
@@ -38,11 +38,21 @@ Force a rebuild with:
 Scripts/bootstrap-tools.zsh --force
 ```
 
+## What a build needs
+
+Restoring the published package needs only Xcode. Building the tools from source needs an Apple silicon Mac with:
+
+- The Xcode release named at the top of `Scripts/select-xcode.zsh`.
+- Xcode's Metal toolchain, which `xcodebuild -downloadComponent MetalToolchain` installs.
+- The tools in the `brew install` line of [`.github/actions/prepare-build/action.yml`](.github/actions/prepare-build/action.yml), which [Homebrew](https://brew.sh) installs. Every build on GitHub uses that same list.
+
+The `Prepare Tool Update` GitHub Actions workflow does all of this on GitHub. It is started by hand, then builds, verifies and packages the tools, and uploads the result without publishing it.
+
 ## HandBrake fork
 
 SwiftRip builds HandBrakeCLI from the tag `swiftrip-handbrake-<version>` in [SwiftRip-HandBrake](https://github.com/fahlman/SwiftRip-HandBrake).
 
-That tag starts from the upstream HandBrake release and contains SwiftRip's app-specific `libdvdread` patch. The patch makes HandBrake load `libdvdcss.2.dylib` from:
+That tag starts from the upstream HandBrake release, adds SwiftRip's app-specific `libdvdread` patch, and removes the workflow files that would run upstream's own builds in the fork. The patch makes HandBrake load `libdvdcss.2.dylib` from:
 
 ```text
 @executable_path/../Frameworks/libdvdcss.2.dylib
@@ -80,7 +90,7 @@ HandBrake and libdvdcss releases are monitored by:
 Scripts/check-upstream-updates.zsh
 ```
 
-The `Upstream Updates` GitHub Actions workflow runs that check every Monday and can also be started manually. When either upstream version is newer than the pinned SwiftRip-Tools version, it creates the matching source tags, applies the single HandBrake app-bundle patch, builds and verifies the Apple silicon package, commits the new pins, publishes the SwiftRip-Tools release tagged at that commit, and only then pushes the pins and dispatches that revision to SwiftRip. It never deletes or moves a release or tag; if one is left half done, the run stops and says how to recover.
+The `Upstream Updates` GitHub Actions workflow runs that check every Monday while it is switched on, and can then also be started manually. `gh api repos/fahlman/SwiftRip-Tools/actions/workflows/upstream-updates.yml --jq .state` prints `active` when it is. When either upstream version is newer than the pinned SwiftRip-Tools version, it creates the matching source tags, applies the single HandBrake app-bundle patch, builds and verifies the Apple silicon package, commits the new pins, publishes the SwiftRip-Tools release tagged at that commit, and only then pushes the pins and dispatches that revision to SwiftRip. It never deletes or moves a release or tag; if one is left half done, the run stops and says how to recover.
 
 ## Packaging
 
