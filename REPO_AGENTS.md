@@ -189,16 +189,16 @@ This records locations and does not grant authority to install anything:
   and is safe.
 - `Scripts/sync-upstream-sources.zsh` publishes no release, but without
   `--dry-run` it pushes source tags to the two forks. It needs the same approval.
-- `Upstream Updates`, or its script, can create source tags, build packages, publish releases,
-  push to `main`, and dispatch updates to SwiftRip. It is not a read-only
-  version check. Never assume it is paused: on 2026-12-09 GitHub reported it
-  disabled for inactivity, and on 2026-12-10 it reported it active again
-  (#14). Check the live state with
-  `gh api repos/fahlman/SwiftRip-Tools/actions/workflows/upstream-updates.yml`.
-  Enabling, disabling, or running it needs Ryan's OK. It tags the
-  commit that records the pins, and pushes it to `main` only after the
-  release is verified. Release tags created before #17
-  can record the previous tool pins; do not move them.
+- `Upstream Updates`, or its script, can create source tags, build packages,
+  publish releases, push to `main`, and dispatch updates to SwiftRip. It is not
+  a read-only version check. Never assume it is paused: on 2026-12-09 GitHub
+  reported it disabled for inactivity, and on 2026-12-10 it reported it active
+  again (#14). Check the live state with `gh api
+  repos/fahlman/SwiftRip-Tools/actions/workflows/upstream-updates.yml`.
+  Enabling, disabling, or running it needs Ryan's OK. It tags the commit that
+  records the pins, and pushes it to `main` only after the release is verified.
+  Release tags created before #17 can record the previous tool pins; do not move
+  them.
 - `Prepare Tool Update` is not a release path. It is started by hand, and builds
   and uploads candidate packages without publishing.
 - Package and release names, and the release tags, are
