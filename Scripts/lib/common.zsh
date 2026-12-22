@@ -84,6 +84,30 @@ videolan_git_retry() {
     return 1
 }
 
+# Checks out exactly the pinned commit into source_dir, which each build replaces like the
+# rest of its output. No copy is used twice: Git can miss changed files, and HandBrake
+# builds from archives left in its copy even when their checksums are wrong.
+prepare_pinned_source() {
+    local label="$1"
+    local source_dir="$2"
+    local repository_url="$3"
+    local tag="$4"
+    local commit="$5"
+    local actual_commit
+
+    echo "Checking out SwiftRip $label source..."
+    rm -rf "$source_dir"
+    git clone --depth 1 --branch "$tag" "$repository_url" "$source_dir"
+
+    actual_commit="$(git -C "$source_dir" rev-parse HEAD)"
+    if [[ "$actual_commit" != "$commit" ]]; then
+        echo "ERROR: SwiftRip $label source revision mismatch." >&2
+        echo "Expected: $commit" >&2
+        echo "Actual:   $actual_commit" >&2
+        exit 1
+    fi
+}
+
 require_file() {
     local file_path="$1"
     local label="${2:-file}"

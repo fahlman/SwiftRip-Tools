@@ -575,6 +575,67 @@ try test("a publish whose response is lost is verified and completed") { sandbox
     expect(tagged == head, "the branch takes the tagged commit", result)
 }
 
+try test("a build uses only the pinned source, whatever an earlier copy holds") { sandbox in
+    // Stands in for both source repositories, with a build that prints what it was given.
+    let fork = sandbox.root.appending(path: "fork")
+    let standIn = fork.appending(path: "configure")
+    try write("""
+        #!/bin/zsh
+        if [[ $1 == setup ]]; then cd "$3"; fi
+        print -r -- "stand-in build of $(cat meson.build contrib/libdvdread/* download/*(N))"
+        exit 1
+        """, to: standIn, executable: true)
+    try write("the pinned files", to: fork.appending(path: "meson.build"))
+    try write("@executable_path/../Frameworks/libdvdcss.2.dylib",
+              to: fork.appending(path: "contrib/libdvdread/A03-macOS-hardened-runtime-dlopen.patch"))
+    try write("download/", to: fork.appending(path: ".gitignore"))
+    try git("init", "--quiet", "--initial-branch=main", in: fork)
+    try git("add", "--all", in: fork)
+    try git("commit", "--quiet", "-m", "Source", in: fork)
+    try git("tag", "source", in: fork)
+    let commit = try git("rev-parse", "HEAD", in: fork)
+
+    for (script, name) in [("build-handbrakecli.zsh", "HandBrake"), ("build-libdvdcss.zsh", "libdvdcss")] {
+        let settings = "SWIFTRIP_\(name.uppercased())"
+        func build(pinned: String = commit) throws -> Result {
+            try run(["Scripts/\(script)"], in: sandbox.work, environment: [
+                "\(settings)_VERSION": "99.0.0",
+                "\(settings)_REPOSITORY_URL": fork.path,
+                "\(settings)_SWIFTRIP_TAG": "source",
+                "\(settings)_SWIFTRIP_COMMIT": pinned,
+                "MESON_CMD": standIn.path,
+                "NINJA_CMD": "true",
+            ])
+        }
+        // Builds used to keep their copies here, so one may hold someone's work.
+        let earlier = sandbox.work.appending(path: "Source/\(name)-99.0.0-swiftrip/meson.build")
+        try write("changed by hand", to: earlier)
+        for copy in ["first", "second", "third"] {
+            let result = try build()
+            expect(result.output.contains("stand-in build of the pinned files"), "the \(copy) \(name) build gets the pinned files", result)
+            expect(!result.output.contains("changed by hand"), "the \(copy) \(name) build gets nothing else", result)
+            // First, changes that Git does not report: a marked file and an ignored one. The
+            // commit waits a turn, since a script that noticed it would start over and pass.
+            let source = sandbox.work.appending(path: "Build/\(name.lowercased())/source")
+            if copy == "first" {
+                try git("update-index", "--assume-unchanged", "meson.build", in: source)
+                for path in ["meson.build", "download/archive.tar.gz"] {
+                    try write("changed by hand", to: source.appending(path: path))
+                }
+            } else {
+                try write("changed by hand", to: source.appending(path: "contrib/libdvdread/A99-added.patch"))
+                try git("add", "contrib", in: source)
+                try git("commit", "--quiet", "-m", "Added by hand", in: source)
+            }
+        }
+        expect(try String(contentsOf: earlier, encoding: .utf8) == "changed by hand\n", "an earlier copy is kept", Result(status: 0, output: ""))
+
+        let moved = try build(pinned: handbrakeCommit)
+        expect(moved.status != 0 && moved.output.contains("revision mismatch") && !moved.output.contains("stand-in build"),
+               "\(name) is not built from another commit", moved)
+    }
+}
+
 try test("a failed publish keeps the pins off the branch") { sandbox in
     try sandbox.set("fail-publish")
     let head = try sandbox.head()
