@@ -1,36 +1,73 @@
-# Never merged. On this branch only, this workflow runs each new test against the scripts
-# from before its fix, to show that the test catches the fault. It publishes nothing.
-name: Prepare Tool Update
-run-name: Compare the new tests with the old scripts
+# For comparison only, and never merged. It checks what the script tests can't, and
+# changes nothing: its token can only read, and no command here pushes or publishes.
+name: Check the separate jobs
 
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - claude/old-script-check
 
 permissions:
   contents: read
 
 jobs:
-  compare:
-    name: Compare the new tests with the old scripts
+  scripts:
+    name: Test the scripts, and the real source tags
     runs-on: xcode-27
-    timeout-minutes: 90
-
+    timeout-minutes: 60
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
           persist-credentials: false
-
-      - name: Select Xcode
-        run: Scripts/select-xcode.zsh
-
-      - name: Compare
-        run: ./old-script-check.zsh
-
-      - name: Keep the logs
+      - run: Scripts/select-xcode.zsh
+      - run: swift run --package-path Scripts swiftrip-tools validate
+      - name: Test the scripts
+        run: swift test --package-path Scripts
+      - name: Check upstream versions
         if: always()
-        uses: actions/upload-artifact@v7
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: swift run --package-path Scripts swiftrip-tools check-updates
+      - name: Compare the tags that exist with upstream
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: swift run --package-path Scripts swiftrip-tools sync-sources --handbrake-version 1.11.2 --libdvdcss-version 1.6.0 --dry-run
+      - name: Make the next tags without pushing them
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: swift run --package-path Scripts swiftrip-tools sync-sources --handbrake-version 1.12.0 --libdvdcss-version 1.6.0 --dry-run
+
+  hand-over:
+    name: Upload a stand-in folder
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          mkdir -p PreparedToolUpdate/Manifest PreparedToolUpdate/Packages
+          echo pins > PreparedToolUpdate/Manifest/sources.json
+          echo package > PreparedToolUpdate/Packages/package.tar.gz
+      - uses: actions/upload-artifact@v7
         with:
-          name: old-script-check
-          path: evidence/**
+          name: prepared-update
+          path: PreparedToolUpdate
+          if-no-files-found: error
+
+  take-over:
+    name: Download it beside a checkout
+    needs: hand-over
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: prepared-update
+          path: PreparedToolUpdate
+      - run: |
+          diff <(find PreparedToolUpdate -type f | sort) <(printf '%s\n' PreparedToolUpdate/Manifest/sources.json PreparedToolUpdate/Packages/package.tar.gz)
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git config --get-regexp extraheader && exit 1 || echo "no sign-in is left in the checkout"

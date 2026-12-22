@@ -4,6 +4,7 @@ Build/
 Packages/
 PreparedToolUpdate/
 Source/
+Scripts/.build/
 
 # macOS metadata
 .DS_Store

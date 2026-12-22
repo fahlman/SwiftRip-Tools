@@ -18,61 +18,55 @@ It includes build scripts, package manifests, source provenance, and documentati
 
 SwiftRip-Tools currently builds:
 
-- HandBrakeCLI from the SwiftRip-HandBrake fork tag `swiftrip-handbrake-1.11.2`
-- libdvdcss from the SwiftRip-libdvdcss source tag `swiftrip-libdvdcss-1.6.0`
+- HandBrakeCLI from the tag `swiftrip-handbrake-<version>` in https://github.com/fahlman/SwiftRip-HandBrake
+- libdvdcss from the tag `swiftrip-libdvdcss-<version>` in https://github.com/fahlman/SwiftRip-libdvdcss
 
-The exact upstream URLs, SwiftRip source tags, and commit pins are recorded in:
+The version of each, and the exact commit it is built from, are recorded in:
 
 ```text
-Scripts/build-handbrakecli.zsh
-Scripts/build-libdvdcss.zsh
+Manifest/sources.json
 ```
+
+A release with `-macos-` in its name is tagged at the commit of this repository that holds its copy of that file, and its notes give the same tags and commits. Earlier releases are listed below.
 
 Generated source checkouts, build folders, binary artifacts, and package tarballs are intentionally not committed to Git. They are reproduced locally by the build scripts or downloaded from the pinned GitHub release assets referenced by `Manifest/`.
 
 ## HandBrake Fork
 
-SwiftRip's app-specific HandBrake change is tracked in:
-
-```text
-https://github.com/fahlman/SwiftRip-HandBrake/tree/swiftrip-handbrake-1.11.2
-```
-
-That tag is pinned by commit hash in `Scripts/build-handbrakecli.zsh`. The fork patch adjusts HandBrake's libdvdread contribution so the bundled `HandBrakeCLI` can load `libdvdcss.2.dylib` from SwiftRip.app's `Contents/Frameworks` directory instead of relying on `/usr/local/lib`.
+SwiftRip's app-specific HandBrake change is in the `swiftrip-handbrake-<version>` tag, on top of the upstream release. The fork patch adjusts HandBrake's libdvdread contribution so the bundled `HandBrakeCLI` can load `libdvdcss.2.dylib` from SwiftRip.app's `Contents/Frameworks` directory instead of relying on `/usr/local/lib`.
 
 ## libdvdcss Source Pin
 
-SwiftRip's libdvdcss source pin is tracked in:
-
-```text
-https://github.com/fahlman/SwiftRip-libdvdcss/tree/swiftrip-libdvdcss-1.6.0
-```
-
-That tag points at VideoLAN's upstream libdvdcss 1.6.0 commit `9de0528e142d6dd31c4d198130d4a48ff3397d2b` and is pinned by commit hash in `Scripts/build-libdvdcss.zsh`.
+The `swiftrip-libdvdcss-<version>` tag points at VideoLAN's own commit for that release, unchanged.
 
 ## Rebuilding
+
+A build needs Xcode and several other tools. [What a build needs](README.md#what-a-build-needs) in the README says which.
 
 Build and verify Apple Silicon artifacts:
 
 ```sh
-Scripts/bootstrap-tools.zsh --force
+swift run --package-path Scripts swiftrip-tools bootstrap --force
 ```
 
 Package a rebuilt artifact set:
 
 ```sh
-Scripts/package-swiftrip-tools.zsh
+swift run --package-path Scripts swiftrip-tools package
 ```
 
-Publish package assets to the GitHub release named by the manifests:
+Prepare a package set with its manifest, release notes, and source pins, then publish it:
 
 ```sh
-Scripts/publish-swiftrip-tools.zsh
+swift run --package-path Scripts swiftrip-tools prepare
+swift run --package-path Scripts swiftrip-tools publish
 ```
 
 ## Earlier Releases
 
 The releases below were published before Intel builds were retired. Their packages, Intel and Apple silicon, stay available unchanged. Rebuild a package from the commit listed for its release, not from the release tag. That commit first recorded the package's SHA-256 in `Manifest/`, and its build scripts pin the sources listed. For the Intel package, run `Scripts/bootstrap-tools.zsh --force --arch x86_64` there.
+
+Later releases have `-macos-` in their names. Rebuild each of those from its own release tag, which marks the commit that pins its sources.
 
 - `handbrake-1.11.2-libdvdcss-1.6.0`
   - **Rebuild from:** `75e00ec5bc50c790122712f8e41ee03552718ffc`.

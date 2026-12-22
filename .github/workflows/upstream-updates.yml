@@ -5,9 +5,10 @@ on:
     - cron: "0 14 * * 1"
   workflow_dispatch:
 
-permissions:
-  contents: write
-  issues: write
+# Each job asks for what it needs. Only the jobs that write are given a token that can, and
+# neither of them builds anything. This repository is written with the job's own token.
+# SWIFTRIP_AUTOMATION_TOKEN is for the others: the source tags, and the message to SwiftRip.
+permissions: {}
 
 # One publisher at a time. A second run waits instead of creating the same release.
 concurrency:
@@ -18,10 +19,15 @@ jobs:
   check:
     name: Check Upstream Components
     runs-on: xcode-27
+    timeout-minutes: 30
+    permissions:
+      contents: read
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Select Xcode
         run: Scripts/select-xcode.zsh
@@ -29,69 +35,139 @@ jobs:
       - name: Check upstream versions
         id: check
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: Scripts/check-upstream-updates.zsh
+          GH_TOKEN: ${{ github.token }}
+        run: swift run --package-path Scripts swiftrip-tools check-updates
 
     outputs:
       update_available: ${{ steps.check.outputs.update_available }}
       latest_handbrake_version: ${{ steps.check.outputs.latest_handbrake_version }}
       latest_libdvdcss_version: ${{ steps.check.outputs.latest_libdvdcss_version }}
 
-  update:
-    name: Build and Release Updated Tools
+  tag-sources:
+    name: Tag Updated Sources
     needs: check
     if: needs.check.outputs.update_available == 'true'
     runs-on: xcode-27
-    timeout-minutes: 360
+    timeout-minutes: 60
+    permissions:
+      contents: write # Only a token that can write sees draft releases.
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Select Xcode
         run: Scripts/select-xcode.zsh
 
-      - name: Show Xcode version
-        run: xcodebuild -version
-
-      - name: Install Metal toolchain
-        # HandBrake compiles Metal shaders. This does nothing if the selected
-        # Xcode already has the toolchain.
-        run: xcodebuild -downloadComponent MetalToolchain
-
-      - name: Install build dependencies
-        run: |
-          brew update
-          brew install autoconf automake cmake libtool meson nasm ninja pkg-config yasm
-
-      - name: Validate repository
-        run: Scripts/validate-repo.zsh
-
-      - name: Build, publish, and dispatch update
+      # Checked again when publishing. This stops before anything is tagged or built.
+      - name: Check that the release can be made
         env:
-          SWIFTRIP_AUTOMATION_TOKEN: ${{ secrets.SWIFTRIP_AUTOMATION_TOKEN }}
-          SWIFTRIP_TOOLS_REPOSITORY: ${{ github.repository }}
-          SWIFTRIP_TOOLS_BRANCH: main
-          SWIFTRIP_APP_REPOSITORY: fahlman/SwiftRip
+          GH_TOKEN: ${{ github.token }}
+          HANDBRAKE_VERSION: ${{ needs.check.outputs.latest_handbrake_version }}
+          LIBDVDCSS_VERSION: ${{ needs.check.outputs.latest_libdvdcss_version }}
         run: |
-          Scripts/automatic-upstream-update.zsh \
-            --handbrake-version "${{ needs.check.outputs.latest_handbrake_version }}" \
-            --libdvdcss-version "${{ needs.check.outputs.latest_libdvdcss_version }}"
+          swift run --package-path Scripts swiftrip-tools check-release \
+            --handbrake-version "$HANDBRAKE_VERSION" --libdvdcss-version "$LIBDVDCSS_VERSION"
+
+      - name: Make the source tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SWIFTRIP_AUTOMATION_TOKEN: ${{ secrets.SWIFTRIP_AUTOMATION_TOKEN }}
+          HANDBRAKE_VERSION: ${{ needs.check.outputs.latest_handbrake_version }}
+          LIBDVDCSS_VERSION: ${{ needs.check.outputs.latest_libdvdcss_version }}
+        run: |
+          swift run --package-path Scripts swiftrip-tools sync-sources \
+            --handbrake-version "$HANDBRAKE_VERSION" --libdvdcss-version "$LIBDVDCSS_VERSION"
+
+  build:
+    name: Build Updated Tools
+    needs: [check, tag-sources]
+    runs-on: xcode-27
+    timeout-minutes: 360
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Prepare to build
+        uses: ./.github/actions/prepare-build
+
+      - name: Build and package the tools
+        env:
+          HANDBRAKE_VERSION: ${{ needs.check.outputs.latest_handbrake_version }}
+          LIBDVDCSS_VERSION: ${{ needs.check.outputs.latest_libdvdcss_version }}
+        run: |
+          swift run --package-path Scripts swiftrip-tools prepare \
+            --handbrake-version "$HANDBRAKE_VERSION" --libdvdcss-version "$LIBDVDCSS_VERSION"
 
       - name: Write update summary
-        if: always()
+        run: cat PreparedToolUpdate/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the prepared update
+        uses: actions/upload-artifact@v7
+        with:
+          name: prepared-update
+          path: PreparedToolUpdate
+          if-no-files-found: error
+
+  # On a runner that built nothing. If this fails before it makes a draft, rerunning only the
+  # failed job publishes the same package.
+  publish:
+    name: Publish Updated Tools
+    needs: [check, build]
+    runs-on: xcode-27
+    timeout-minutes: 30
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: Scripts/select-xcode.zsh
+
+      - name: Download the prepared update
+        uses: actions/download-artifact@v8
+        with:
+          name: prepared-update
+          path: PreparedToolUpdate
+
+      - name: Publish the release
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HANDBRAKE_VERSION: ${{ needs.check.outputs.latest_handbrake_version }}
+          LIBDVDCSS_VERSION: ${{ needs.check.outputs.latest_libdvdcss_version }}
         run: |
-          if [[ -f PreparedToolUpdate/summary.md ]]; then
-            cat PreparedToolUpdate/summary.md >> "$GITHUB_STEP_SUMMARY"
-          fi
+          swift run --package-path Scripts swiftrip-tools publish \
+            --handbrake-version "$HANDBRAKE_VERSION" --libdvdcss-version "$LIBDVDCSS_VERSION"
+
+      - name: Tell SwiftRip
+        env:
+          GH_TOKEN: ${{ secrets.SWIFTRIP_AUTOMATION_TOKEN }}
+          RELEASE: ${{ steps.publish.outputs.release }}
+        run: swift run --package-path Scripts swiftrip-tools notify-swiftrip --release "$RELEASE"
 
   report-failure:
     name: Record Failed Automatic Update
-    needs: [check, update]
+    needs: [check, tag-sources, build, publish]
     # GitHub skips a job when one it needs failed, unless its condition uses a
     # status function such as cancelled(). A job that times out can end as cancelled.
-    if: ${{ !cancelled() && (needs.update.result == 'failure' || needs.update.result == 'cancelled') }}
+    # When one job fails, those after it are only skipped, so every job counts.
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      issues: write
 
     steps:
       - name: Open or update tracking issue
@@ -99,14 +175,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           ISSUE_TITLE: Automatic SwiftRip upstream update failed
+          CHECK_RESULT: ${{ needs.check.result }}
+          TAG_RESULT: ${{ needs.tag-sources.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          PUBLISH_RESULT: ${{ needs.publish.result }}
+          HANDBRAKE_VERSION: ${{ needs.check.outputs.latest_handbrake_version || 'not read' }}
+          LIBDVDCSS_VERSION: ${{ needs.check.outputs.latest_libdvdcss_version || 'not read' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
         run: |
           issue_body=$(cat <<EOF
           The automatic SwiftRip upstream update failed.
 
-          - HandBrake: ${{ needs.check.outputs.latest_handbrake_version }}
-          - libdvdcss: ${{ needs.check.outputs.latest_libdvdcss_version }}
+          - Version check: $CHECK_RESULT
+          - Source tags: $TAG_RESULT
+          - Build: $BUILD_RESULT
+          - Release: $PUBLISH_RESULT
+          - HandBrake: $HANDBRAKE_VERSION
+          - libdvdcss: $LIBDVDCSS_VERSION
 
-          Inspect the failed workflow run before rerunning it.
+          Inspect the failed workflow run before rerunning it:
+          $RUN_URL
           EOF
           )
 

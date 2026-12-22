@@ -1,0 +1,31 @@
+name: Prepare to build the tools
+description: >-
+  Sets up a runner to build the tools, after the checkout. Every workflow that builds
+  them uses this, so a candidate is built on the same setup as a release.
+
+runs:
+  using: composite
+  steps:
+    - name: Select Xcode
+      shell: bash
+      run: Scripts/select-xcode.zsh
+
+    - name: Show Xcode version
+      shell: bash
+      run: xcodebuild -version
+
+    - name: Install Metal toolchain
+      # HandBrake compiles Metal shaders. This does nothing if the selected
+      # Xcode already has the toolchain.
+      shell: bash
+      run: xcodebuild -downloadComponent MetalToolchain
+
+    - name: Install build dependencies
+      shell: bash
+      run: |
+        brew update
+        brew install autoconf automake cmake libtool meson nasm ninja pkg-config yasm
+
+    - name: Validate repository
+      shell: bash
+      run: swift run --package-path Scripts swiftrip-tools validate

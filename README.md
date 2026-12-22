@@ -2,7 +2,7 @@
 
 SwiftRip-Tools is the separate build/package workspace for the command-line tools used by SwiftRip.app.
 
-Its job is to produce known-good, signed, app-bundled artifacts such as:
+Its job is to produce known-good artifacts for SwiftRip to bundle and sign with the app, such as:
 
 - HandBrakeCLI
 - libdvdcss.2.dylib
@@ -12,48 +12,47 @@ SwiftRip.app should consume finished artifacts from this workspace rather than r
 
 ## Current package
 
-The current package set is published from:
+Two files record what is current, and nothing else repeats them:
 
-```text
-https://github.com/fahlman/SwiftRip-Tools/releases/tag/handbrake-1.11.2-libdvdcss-1.6.0
-```
-
-It contains:
-
-- HandBrakeCLI 1.11.2
-- libdvdcss 1.6.0
-- Apple silicon package tarballs pinned by SHA-256 in `Manifest/`
+- `Manifest/swiftrip-tools.json` names the published package, its download address, and its SHA-256.
+- `Manifest/sources.json` gives the version of HandBrake and of libdvdcss, and the exact commit each is built from.
 
 ## Contributor bootstrap
 
 Generated tool artifacts are intentionally not committed to Git. On a clean checkout, prepare them with:
 
 ```sh
-Scripts/bootstrap-tools.zsh
+swift run --package-path Scripts swiftrip-tools bootstrap
 ```
 
-The bootstrap script restores the pinned tool package for the selected architecture, downloading it if it is not already in `Packages/`. That replaces any existing local artifacts, including a local build. If the package cannot be downloaded, it falls back to building the tools locally. If the package is there but is not the pinned one, or fails verification, it stops and leaves the existing artifacts alone. Either way, the tools are at:
+Every command here is part of `swiftrip-tools`, a Swift package in `Scripts/`; `--help` lists them all. This one restores the pinned tool package, downloading it if it is not already in `Packages/`. That replaces any existing local artifacts, including a local build. If the package cannot be downloaded, it falls back to building the tools locally. If the package is there but is not the pinned one, or fails verification, it stops and leaves the existing artifacts alone. Either way, the tools are at:
 
 - `Artifacts/macos-arm64/HandBrakeCLI`
 - `Artifacts/macos-arm64/libdvdcss.2.dylib`
 
-The tools are built for Apple silicon only, with macOS 27 as the minimum. Intel builds were retired because macOS 27 does not run on Intel Macs; Intel packages that were already published stay available from their releases. `SOURCE_OFFER.md` lists the commit to rebuild each earlier release from and the sources it pins.
+The tools are now built for Apple silicon only, with macOS 27 as the minimum. A package without `-macos-27.0` in its name was built before that, for an earlier macOS; verification prints the minimum of each tool. Intel builds were retired because macOS 27 does not run on Intel Macs; Intel packages that were already published stay available from their releases. `SOURCE_OFFER.md` lists the commit to rebuild each earlier release from and the sources it pins.
 
 Force a rebuild with:
 
 ```sh
-Scripts/bootstrap-tools.zsh --force
+swift run --package-path Scripts swiftrip-tools bootstrap --force
 ```
+
+## What a build needs
+
+Restoring the published package needs only Xcode. Building the tools from source needs an Apple silicon Mac with:
+
+- The Xcode release named at the top of `Scripts/select-xcode.zsh`.
+- Xcode's Metal toolchain, which `xcodebuild -downloadComponent MetalToolchain` installs.
+- The tools in the `brew install` line of [`.github/actions/prepare-build/action.yml`](.github/actions/prepare-build/action.yml), which [Homebrew](https://brew.sh) installs. Every build on GitHub uses that same list.
+
+The `Prepare Tool Update` GitHub Actions workflow does all of this on GitHub. It is started by hand, then builds, verifies and packages the tools, and uploads the result without publishing it.
 
 ## HandBrake fork
 
-SwiftRip builds HandBrakeCLI from this pinned fork tag:
+SwiftRip builds HandBrakeCLI from the tag `swiftrip-handbrake-<version>` in [SwiftRip-HandBrake](https://github.com/fahlman/SwiftRip-HandBrake).
 
-```text
-https://github.com/fahlman/SwiftRip-HandBrake/tree/swiftrip-handbrake-1.11.2
-```
-
-That tag starts from upstream HandBrake 1.11.2 and contains SwiftRip's app-specific `libdvdread` patch. The patch makes HandBrake load `libdvdcss.2.dylib` from:
+That tag starts from the upstream HandBrake release, adds SwiftRip's app-specific `libdvdread` patch, and removes the workflow files that would run upstream's own builds in the fork. The patch makes HandBrake load `libdvdcss.2.dylib` from:
 
 ```text
 @executable_path/../Frameworks/libdvdcss.2.dylib
@@ -63,34 +62,24 @@ That matches SwiftRip.app's bundle layout and avoids relying on `/usr/local/lib`
 
 ## libdvdcss source pin
 
-SwiftRip builds libdvdcss from this pinned source tag:
+SwiftRip builds libdvdcss from the tag `swiftrip-libdvdcss-<version>` in [SwiftRip-libdvdcss](https://github.com/fahlman/SwiftRip-libdvdcss). That tag points at VideoLAN's own commit for the release, unchanged.
 
-```text
-https://github.com/fahlman/SwiftRip-libdvdcss/tree/swiftrip-libdvdcss-1.6.0
-```
-
-That tag points at VideoLAN's upstream libdvdcss 1.6.0 commit:
-
-```text
-9de0528e142d6dd31c4d198130d4a48ff3397d2b
-```
-
-The build script verifies that exact commit before building `libdvdcss.2.dylib`.
+Before building either tool, the build checks that the source is at the exact commit in `Manifest/sources.json`.
 
 ## Verification
 
 Run:
 
 ```sh
-Scripts/verify-swiftrip-tools.zsh
+swift run --package-path Scripts swiftrip-tools verify
 ```
 
-Verification checks that the generated artifacts match the selected architecture, do not link against `/opt/local`, and that `HandBrakeCLI` contains the app-bundle `libdvdcss` loader path instead of the legacy `/usr/local/lib/libdvdcss.2.dylib` fallback.
+Verification checks that each generated artifact contains only arm64 and loads only libraries that macOS provides, and that `HandBrakeCLI` contains the app-bundle `libdvdcss` loader path instead of the legacy `/usr/local/lib/libdvdcss.2.dylib` fallback.
 
 Run repository validation with:
 
 ```sh
-Scripts/validate-repo.zsh
+swift run --package-path Scripts swiftrip-tools validate
 ```
 
 ## Upstream update monitoring
@@ -98,29 +87,34 @@ Scripts/validate-repo.zsh
 HandBrake and libdvdcss releases are monitored by:
 
 ```sh
-Scripts/check-upstream-updates.zsh
+swift run --package-path Scripts swiftrip-tools check-updates
 ```
 
-The `Upstream Updates` GitHub Actions workflow runs that check every Monday and can also be started manually. When either upstream version is newer than the pinned SwiftRip-Tools version, it creates the matching source tags, applies the single HandBrake app-bundle patch, builds and verifies the Apple silicon package, commits the new pins, publishes the SwiftRip-Tools release tagged at that commit, and only then pushes the pins and dispatches that revision to SwiftRip. It never deletes or moves a release or tag; if one is left half done, the run stops and says how to recover.
+The `Upstream Updates` GitHub Actions workflow runs that check every Monday while it is switched on, and can then also be started manually. `gh api repos/fahlman/SwiftRip-Tools/actions/workflows/upstream-updates.yml --jq .state` prints `active` when it is. When either upstream version is newer than the pinned SwiftRip-Tools version, it checks that HandBrake signed its release, creates the matching source tags with the single HandBrake app-bundle patch, builds and verifies the Apple silicon package, commits the new pins, publishes the SwiftRip-Tools release tagged at that commit, and only then pushes the pins and dispatches that revision to SwiftRip. It never deletes or moves a release or tag; if one is left half done, the run stops and says how to recover.
 
 ## Packaging
 
 After a successful local rebuild, create the downloadable tool package with:
 
 ```sh
-Scripts/package-swiftrip-tools.zsh
+swift run --package-path Scripts swiftrip-tools package
 ```
 
-Publish the generated file from `Packages/` to the GitHub release URL recorded in the matching manifest under `Manifest/`. SwiftRip CI verifies the manifest checksum before extracting the tools and running the full bundle integrity tests.
+SwiftRip CI verifies the manifest checksum before extracting the tools and running the full bundle integrity tests.
 
 Package and release names follow `handbrake-<version>-libdvdcss-<version>-macos-<minimum macOS>`. Rebuilding the same tools for a newer macOS therefore publishes a new release and never replaces a package that SwiftRip already pins by checksum.
 
-Use the publish helper to either upload with GitHub CLI or open the exact release page and reveal the package in Finder. It stops instead of replacing a file the release already has:
+## Publishing
+
+Every release is published the same way, by hand or by the automatic update. The `prepare` command builds and packages the tools, and writes the package, its manifest, its source pins and its release notes to `PreparedToolUpdate/`. From the same commit, which must be the latest `main`, this publishes the package in that folder with GitHub CLI:
 
 ```sh
-Scripts/publish-swiftrip-tools.zsh
+swift run --package-path Scripts swiftrip-tools publish --handbrake-version <version> --libdvdcss-version <version>
 ```
 
+It builds nothing. It commits the new pins, publishes the release tagged at that commit, checks it, and then pushes the pins. It stops if the release or its tag already exists. Only the automatic update then notifies SwiftRip. If that fails, it prints the command that sends the notice again.
+
+The automatic update runs these commands as separate jobs, each on its own runner: one tags the sources, one builds the package, and one publishes it. The job that builds has no access to anything that can publish.
 
 ## Source and licenses
 

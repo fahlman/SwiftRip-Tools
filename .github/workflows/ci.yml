@@ -8,14 +8,20 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   validate:
     name: Validate and Fetch Packages
     runs-on: xcode-27
+    timeout-minutes: 30
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Select Xcode
         run: Scripts/select-xcode.zsh
@@ -23,17 +29,11 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
-      - name: Test Xcode selection
-        run: swift -swift-version 6 Scripts/test-select-xcode.swift
-
       - name: Validate repository
-        run: Scripts/validate-repo.zsh
+        run: swift run --package-path Scripts swiftrip-tools validate
 
-      - name: Test artifact verification
-        run: swift -swift-version 6 Scripts/test-verify-artifacts.swift
+      - name: Test the scripts
+        run: swift test --package-path Scripts
 
       - name: Fetch Apple Silicon package
-        run: Scripts/fetch-swiftrip-tools.zsh --arch arm64
-
-      - name: Test release ordering
-        run: swift -swift-version 6 Scripts/test-automatic-update.swift
+        run: swift run --package-path Scripts swiftrip-tools fetch
