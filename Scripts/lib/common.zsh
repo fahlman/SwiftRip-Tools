@@ -115,6 +115,46 @@ require_value() {
     fi
 }
 
+# SwiftRip ships only these two binaries, so each may load nothing but what macOS
+# provides. HandBrakeCLI loads libdvdcss by path at run time, not by linking to it.
+require_system_libraries() {
+    local binary_path="$1"
+    local entries
+    local entry
+    local library
+    local -a unexpected
+
+    # One line for each library the binary names: the kind of entry, then the path.
+    # LC_ID_DYLIB is a dynamic library's own name. Every other kind loads a library.
+    entries="$(/usr/bin/otool -l "$binary_path" | /usr/bin/awk '
+        $1 == "cmd" { kind = $2 }
+        $1 == "name" && kind ~ /_DYLIB$/ {
+            sub(/^ *name /, ""); sub(/ \(offset [0-9]+\)$/, ""); print kind, $0
+        }')"
+    require_value "libraries ${binary_path:t} loads" "$entries"
+
+    for entry in "${(f)entries}"; do
+        library="${entry#* }"
+        case "$library" in
+            */../*|*/..)
+                # It could lead out of the folders below.
+                ;;
+            /usr/lib/*|/System/Library/*)
+                continue
+                ;;
+            @rpath/libdvdcss.2.dylib)
+                if [[ "$entry" == "LC_ID_DYLIB "* ]]; then continue; fi
+                ;;
+        esac
+        unexpected+=("$library")
+    done
+    if (( ${#unexpected} )); then
+        echo "ERROR: ${binary_path:t} loads libraries that macOS does not provide:" >&2
+        print -rl -- "${unexpected[@]}" >&2
+        exit 1
+    fi
+}
+
 assert_supported_tools_arch() {
     local arch="$1"
     local label="${2:-SwiftRip-Tools}"

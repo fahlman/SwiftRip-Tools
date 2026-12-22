@@ -184,12 +184,8 @@ file "$ARTIFACT_DYLIB"
 otool -D "$ARTIFACT_DYLIB"
 
 echo ""
-echo "Checking for accidental package-manager runtime dependencies..."
-if otool -L "$ARTIFACT_DYLIB" | grep -Eq "(/opt/local|/opt/homebrew|/usr/local)"; then
-    echo "ERROR: libdvdcss.2.dylib links against package-manager libraries."
-    exit 1
-fi
-
-echo "No package-manager runtime dependencies found."
+echo "Checking that it loads only macOS libraries..."
+require_system_libraries "$ARTIFACT_DYLIB"
+echo "It loads only macOS libraries."
 echo ""
 echo "libdvdcss build complete."

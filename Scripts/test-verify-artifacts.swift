@@ -1,6 +1,6 @@
 // Tests that verify-swiftrip-tools.zsh judges each binary by its own slices, not by
-// the name of the folder it is in. The real script checks small binaries compiled
-// here; none of them is run.
+// the name of the folder it is in, and refuses one that loads a library macOS does
+// not provide. The real script checks small binaries compiled here; none is run.
 //
 // Run: swift -swift-version 6 Scripts/test-verify-artifacts.swift
 
@@ -23,22 +23,24 @@ func run(_ arguments: [String]) throws -> (status: Int32, output: String) {
     return (process.terminationStatus, String(decoding: data, as: UTF8.self))
 }
 
-func compile(_ source: String, to name: String, slices: [String], options: [String] = []) throws {
+func compile(_ source: String, to name: String, in folder: URL = artifacts, slices: [String], options: [String] = []) throws {
     let file = root.appending(path: "\(name).c")
     try source.write(to: file, atomically: false, encoding: .utf8)
     let result = try run(["xcrun", "clang", "-mmacosx-version-min=11.0"] + slices.flatMap { ["-arch", $0] }
-        + options + [file.path, "-o", artifacts.appending(path: name).path])
+        + options + [file.path, "-o", folder.appending(path: name).path])
     guard result.status == 0 else { fatalError("Could not compile \(name): \(result.output)") }
 }
 
-/// Verifies a HandBrakeCLI and a libdvdcss that differ from real ones only in size.
-func verify(handbrake: [String], libdvdcss: [String]) throws -> (status: Int32, output: String) {
+/// Verifies minimal stand-ins for HandBrakeCLI and libdvdcss, each linked with the
+/// extra options given.
+func verify(handbrake: [String], libdvdcss: [String], handbrakeOptions: [String] = [],
+            libdvdcssOptions: [String] = []) throws -> (status: Int32, output: String) {
     try compile("""
         __attribute__((used)) static const char loader[] = "@executable_path/../Frameworks/libdvdcss.2.dylib";
         int main(void) { return 0; }
-        """, to: "HandBrakeCLI", slices: handbrake)
+        """, to: "HandBrakeCLI", slices: handbrake, options: handbrakeOptions)
     try compile("int dvdcss(void) { return 0; }", to: "libdvdcss.2.dylib", slices: libdvdcss,
-                options: ["-dynamiclib", "-install_name", "@rpath/libdvdcss.2.dylib"])
+                options: ["-dynamiclib", "-install_name", "@rpath/libdvdcss.2.dylib"] + libdvdcssOptions)
     return try run([root.appending(path: "Scripts/verify-swiftrip-tools.zsh").path])
 }
 
@@ -66,6 +68,24 @@ for (handbrake, libdvdcss, rejected) in [
     guard expected else {
         print("FAIL: HandBrakeCLI \(handbrake), libdvdcss \(libdvdcss)\n\(result.output)")
         exit(1)
+    }
+}
+
+// A library the build machine has and a user's Mac does not. Neither a binary's own
+// name nor a path that only starts in a macOS folder makes it one macOS provides.
+for name in ["/Users/builder/lib/libextra.dylib", "@rpath/libextra.dylib", "/opt/homebrew/lib/libextra.dylib",
+             "@rpath/HandBrakeCLI", "/usr/lib/../../Users/builder/lib/libextra.dylib"] {
+    try compile("int extra(void) { return 0; }", to: "libextra.dylib", in: root, slices: arm,
+                options: ["-dynamiclib", "-install_name", name])
+    let link = ["-Wl,-needed_library,\(root.appending(path: "libextra.dylib").path)"]
+    for (binary, result) in [
+        ("HandBrakeCLI", try verify(handbrake: arm, libdvdcss: arm, handbrakeOptions: link)),
+        ("libdvdcss.2.dylib", try verify(handbrake: arm, libdvdcss: arm, libdvdcssOptions: link)),
+    ] {
+        guard result.status != 0, result.output.contains("ERROR: \(binary) loads libraries"), result.output.contains(name) else {
+            print("FAIL: \(binary) loads \(name)\n\(result.output)")
+            exit(1)
+        }
     }
 }
 print("Artifact verification tests passed.")
