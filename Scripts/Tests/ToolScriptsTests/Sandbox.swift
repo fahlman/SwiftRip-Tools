@@ -52,6 +52,7 @@ final class Sandbox {
             case .handbrake:
                 try place(fakeConfigure, at: source.appending(path: "configure"), executable: true)
                 try place(#"+  #define CSS_USR_LOCAL_LIB "/usr/local/lib/libdvdcss.2.dylib""#, at: source.appending(path: handBrakePatchPath))
+                try place("on: push", at: source.appending(path: ".github/workflows/build.yml"))
             case .libdvdcss:
                 try place("original", at: source.appending(path: "meson.build"))
             }

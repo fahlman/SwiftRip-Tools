@@ -29,8 +29,8 @@ private let usage = """
     Commands that change GitHub. Each needs its own approval first; see Releases in REPO_AGENTS.md:
       sync-sources --handbrake-version VERSION --libdvdcss-version VERSION [--dry-run]
           Makes the SwiftRip source tags for these upstream versions and pushes them, with the
-          token in SWIFTRIP_AUTOMATION_TOKEN. An existing tag is never moved. With --dry-run,
-          pushes nothing.
+          token in SWIFTRIP_AUTOMATION_TOKEN. An existing tag is never moved, and one that does
+          not match upstream's release is an error. With --dry-run, pushes nothing.
       publish [--prepared-dir PATH]
           Publishes a prepared folder, by default PreparedToolUpdate, from a clean checkout of
           the latest main that the folder was prepared from. Commits its pins, publishes its

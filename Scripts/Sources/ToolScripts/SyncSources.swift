@@ -2,8 +2,8 @@ import Foundation
 
 extension Context {
     /// Makes sure that each SwiftRip source repository has the tag for this version, and
-    /// returns the commits the tags name. An existing tag is never moved. With no token, a
-    /// missing tag is made only here and not pushed.
+    /// returns the commits the tags name. An existing tag is never moved, and must hold just
+    /// what this would make. With no token, a missing tag is made only here and not pushed.
     func syncSources(handbrake: ReleaseVersion, libdvdcss: ReleaseVersion, pushingWith token: String?) throws -> ToolSources {
         say("SwiftRip upstream source synchronization")
         return try withTemporaryFolder { folder in
@@ -19,23 +19,40 @@ extension Context {
     private func ensureSourceTag(_ tool: Tool, _ version: ReleaseVersion, in folder: URL, pushingWith token: String?) throws -> String {
         let tag = Release.sourceTag(tool, version)
         let ours = repositories[tool].swiftRip
-        if let commit = try commit(ofTag: tag, in: ours) {
-            say("\(tool.name) source tag already exists: \(tag)")
-            return commit
-        }
-
+        let existing = try commit(ofTag: tag, in: ours)
         let upstream = try upstreamRelease(tool, version)
-        say("Creating \(tag) from upstream tag \(upstream.tag)...")
+        say("\(existing == nil ? "Creating" : "Checking") \(tag) from upstream tag \(upstream.tag)...")
         try checkOut(upstream.tag, at: upstream.commit, from: repositories[tool].upstream, to: folder)
 
-        // libdvdcss is tagged unchanged. HandBrake gets SwiftRip's one patch.
+        // libdvdcss is tagged unchanged. HandBrake gets SwiftRip's one patch, and loses the
+        // workflows that would run upstream's own builds in SwiftRip's repository.
         if tool == .handbrake {
             try applyAppLibraryPatch(to: folder.appending(path: handBrakePatchPath))
             try run("git", ["-C", folder.path, "add", handBrakePatchPath])
+            try run("git", ["-C", folder.path, "rm", "-r", "--quiet", "--ignore-unmatch", ".github/workflows"])
             if try status(of: "git", ["-C", folder.path, "diff", "--cached", "--quiet"]) != 0 {
                 try run("git", ["-C", folder.path, "-c", "user.name=\(automationName)", "-c", "user.email=\(automationEmail)",
-                                "commit", "--quiet", "-m", "Load libdvdcss from app bundle frameworks"])
+                                "commit", "--quiet", "-m", "Load libdvdcss from the app, and remove upstream's workflows"])
             }
+        }
+        let made = try head(of: folder)
+
+        if let existing {
+            _ = try sourceGit(["-C", folder.path, "fetch", "--quiet", "--no-tags", ours, "refs/tags/\(tag)"])
+            // SwiftRip's commit on HandBrake has its own date, so what it holds is compared.
+            func contents(_ commit: String) throws -> String {
+                try capture("git", ["-C", folder.path, "rev-parse", "\(commit)^{tree}", "\(commit)^@"])
+            }
+            guard try existing == made || (tool == .handbrake && contents(existing) == contents(made)) else {
+                throw ScriptError("""
+                    The \(tool.name) source tag \(tag) does not hold upstream's release with only SwiftRip's changes.
+                    Tag:      \(existing)
+                    Upstream: \(upstream.commit)
+                    Nothing was changed. Find out which of the two is wrong before updating.
+                    """)
+            }
+            say("\(tool.name) source tag is already right: \(tag)")
+            return existing
         }
 
         if let token {
@@ -48,7 +65,7 @@ extension Context {
         } else {
             say("Not pushed: \(tag)")
         }
-        return try head(of: folder)
+        return made
     }
 
     /// The upstream tag for this version, in whichever way that project writes it.

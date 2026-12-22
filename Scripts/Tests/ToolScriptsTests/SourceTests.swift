@@ -21,14 +21,32 @@ struct SourceTests {
         #expect(try sandbox.sourceTag(.libdvdcss) == released[.libdvdcss], "libdvdcss is the unchanged upstream release")
         let handbrake = sandbox.swiftRip(.handbrake), tag = try sandbox.sourceTag(.handbrake)
         #expect(try git("rev-parse", "\(tag)^", in: handbrake) == released[.handbrake], "the patch sits on the upstream release")
-        #expect(try git("diff", "--name-only", "\(tag)^", tag, in: handbrake) == handBrakePatchPath)
+        #expect(try git("diff", "--name-status", "\(tag)^", tag, in: handbrake) == "D\t.github/workflows/build.yml\nM\t\(handBrakePatchPath)")
         #expect(try git("show", "\(tag):\(handBrakePatchPath)", in: handbrake)
             == #"+  #define CSS_USR_LOCAL_LIB "@executable_path/../Frameworks/libdvdcss.2.dylib""#)
 
-        // An existing tag stays where it is, even if upstream's has moved.
-        try git("tag", "--force", "99.0.0", in: sandbox.upstream(.handbrake))
+        // The tags are right, so making them again changes nothing.
         try sandbox.makeSourceTags()
         #expect(try sandbox.sourceTag(.handbrake) == tag)
+    }
+
+    @Test(arguments: Tool.allCases, ["the tag holds something else", "upstream moved its tag"])
+    func `an existing tag must match upstream's release, and is never moved`(tool: Tool, problem: String) throws {
+        try sandbox.makeSourceTags()
+        let version = tool == .handbrake ? "99.0.0" : "9.9.9"
+        if problem == "upstream moved its tag" {
+            try git("commit", "--quiet", "--allow-empty", "-m", "Later", in: sandbox.upstream(tool))
+            try git("tag", "--force", version, in: sandbox.upstream(tool))
+        } else {
+            // HandBrake without SwiftRip's changes, and the same libdvdcss files in a commit that is not upstream's.
+            let repository = sandbox.swiftRip(tool), tag = try sandbox.sourceTag(tool)
+            let other = try git("commit-tree", "\(tag)^^{tree}", "-p", "\(tag)^", "-m", "Other", in: repository)
+            try git("update-ref", "refs/tags/swiftrip-\(tool.name.lowercased())-\(version)", other, in: repository)
+        }
+        let before = try sandbox.sourceTag(tool)
+        let result = try sandbox.updateAutomatically()
+        #expect(!result.succeeded && result.output.contains("The \(tool.name) source tag") && !sandbox.isBuilt, "\(result)")
+        #expect(try sandbox.sourceTag(tool) == before)
     }
 
     @Test func `source tags are pushed only when asked and signed in`() throws {
