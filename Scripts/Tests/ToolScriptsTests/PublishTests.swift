@@ -58,7 +58,8 @@ struct PublishTests {
         let result = try sandbox.run("automatic-update", "--handbrake-version", "99.0.0", "--libdvdcss-version", "9.9.9") {
             $0.environment["SWIFTRIP_AUTOMATION_TOKEN"] = "fake"
             // xcrun adds these when it starts Swift.
-            for name in ["CPATH", "LIBRARY_PATH", "SDKROOT"] { $0.environment[name] = "/nowhere" }
+            for name in ["CPATH", "LIBRARY_PATH"] { $0.environment[name] = "/nowhere" }
+            $0.environment["SDKROOT"] = "macosx"
         }
         #expect(result.succeeded, "\(result)")
         #expect(sandbox.recorded("build-settings") == "\n\n")
