@@ -1,7 +1,7 @@
-// Tests how automatic-upstream-update.zsh commits, releases, and pushes, and that
-// it, prepare-tool-update.zsh and publish-swiftrip-tools.zsh stop when they must.
-// The real scripts run in a throwaway copy of the repository, with a local bare
-// repository as origin and a fake `gh`. Nothing is published.
+// Tests the scripts that find, prepare, publish, and restore the tools: what they do
+// when all goes well, and that they stop when they must. The real scripts run in a
+// throwaway copy of the repository, with local repositories, a fake `gh`, and
+// stand-ins for downloads and the build. Nothing is published.
 //
 // Run: swift -swift-version 6 Scripts/test-automatic-update.swift
 
