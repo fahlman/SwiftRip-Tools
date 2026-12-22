@@ -5,7 +5,6 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 TOOLS_DIR="$ROOT_DIR"
 COMMON_SCRIPT="$SCRIPT_DIR/lib/common.zsh"
-SOURCE_DIR="$TOOLS_DIR/Source"
 BUILD_DIR="$TOOLS_DIR/Build/libdvdcss"
 
 # shellcheck source=/dev/null
@@ -13,7 +12,7 @@ source "$COMMON_SCRIPT"
 read_sources "$SOURCES_FILE"
 
 ARTIFACTS_DIR="$TOOLS_DIR/Artifacts/macos-$TOOLS_ARCH"
-LIBDVDCSS_SOURCE_DIR="$SOURCE_DIR/libdvdcss-${LIBDVDCSS_VERSION}-swiftrip"
+LIBDVDCSS_SOURCE_DIR="$BUILD_DIR/source"
 
 ARCH_BUILD_DIR="$BUILD_DIR/$TOOLS_ARCH"
 ARCH_PREFIX_DIR="$BUILD_DIR/$TOOLS_ARCH-prefix"
@@ -24,7 +23,7 @@ NINJA_CMD="${NINJA_CMD:-}"
 
 echo "SwiftRip-Tools: build libdvdcss"
 echo "Root:      $ROOT_DIR"
-echo "Source:    $SOURCE_DIR"
+echo "Source:    $LIBDVDCSS_SOURCE_DIR"
 echo "Build:     $BUILD_DIR"
 echo "Artifacts: $ARTIFACTS_DIR"
 echo "Version:   $LIBDVDCSS_VERSION"
@@ -32,11 +31,8 @@ echo "Source tag: $LIBDVDCSS_TAG"
 
 require_command git
 
-mkdir -p "$SOURCE_DIR"
 mkdir -p "$BUILD_DIR"
 mkdir -p "$ARTIFACTS_DIR"
-
-cd "$SOURCE_DIR"
 
 prepare_pinned_source libdvdcss "$LIBDVDCSS_SOURCE_DIR" "$LIBDVDCSS_SOURCE_URL" \
     "$LIBDVDCSS_TAG" "$LIBDVDCSS_COMMIT"

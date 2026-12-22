@@ -106,7 +106,7 @@ remote_commit() {
     local listing
 
     listing="$(git -C "$ROOT_DIR" ls-remote origin "$1")" || return 1
-    print -r -- "${listing%%[[:space:]]*}"
+    listed_commit "$listing" "$1"
 }
 
 # Releases and tags are never deleted or moved here. Report what exists so it
@@ -175,20 +175,25 @@ require_unpublished_release() {
 
 # What this checkout holds becomes the release and then the branch, so it must be
 # exactly the branch's latest commit.
+START_REVISION="$(git -C "$ROOT_DIR" rev-parse HEAD)"
 require_latest_branch() {
-    local branch_commit revision
+    local branch_commit changes
 
-    if [[ -n "$(git -C "$ROOT_DIR" status --porcelain --untracked-files=no)" ]]; then
-        echo "ERROR: This checkout has changes that are not committed. Nothing was published." >&2
+    if ! changes="$(git -C "$ROOT_DIR" status --porcelain --untracked-files=all)"; then
+        echo "ERROR: Could not read the state of this checkout. Nothing was published." >&2
         exit 1
     fi
-    revision="$(git -C "$ROOT_DIR" rev-parse HEAD)"
+    if [[ -n "$changes" ]]; then
+        echo "ERROR: This checkout has changes that are not committed. Nothing was published." >&2
+        print -r -- "$changes" >&2
+        exit 1
+    fi
     if ! branch_commit="$(remote_commit "refs/heads/$TARGET_BRANCH")"; then
         echo "ERROR: Could not read $TARGET_BRANCH. Nothing was published." >&2
         exit 1
     fi
-    if [[ "$branch_commit" != "$revision" ]]; then
-        echo "ERROR: This checkout is at $revision, but $TARGET_BRANCH is at ${branch_commit:-no commit}." >&2
+    if [[ "$branch_commit" != "$START_REVISION" ]]; then
+        echo "ERROR: This checkout is at $START_REVISION, but $TARGET_BRANCH is at ${branch_commit:-no commit}." >&2
         echo "Nothing was published. Run this again from a fresh copy of the latest $TARGET_BRANCH." >&2
         exit 1
     fi
@@ -197,11 +202,10 @@ require_latest_branch() {
 # The prepared folder must agree with itself and with the naming rule, and come from the
 # scripts in this checkout, which the release's tag offers as the package's source.
 require_prepared_package() {
-    local expected found revision
+    local expected found
 
-    revision="$(git -C "$ROOT_DIR" rev-parse HEAD)"
-    if [[ "$PREPARED_REVISION" != "$revision" ]]; then
-        echo "ERROR: The package was prepared from $PREPARED_REVISION, but this checkout is at $revision." >&2
+    if [[ "$PREPARED_REVISION" != "$START_REVISION" ]]; then
+        echo "ERROR: The package was prepared from $PREPARED_REVISION, but this checkout is at $START_REVISION." >&2
         echo "Nothing was published. Prepare it again from the latest $TARGET_BRANCH." >&2
         exit 1
     fi
@@ -243,13 +247,19 @@ git -C "$ROOT_DIR" diff --check
 # The branch takes the new pins only after the release is verified, so it never
 # names a package that cannot be downloaded.
 echo "Committing updated SwiftRip-Tools pins..."
-git -C "$ROOT_DIR" add Manifest/swiftrip-tools.json Manifest/sources.json
-if git -C "$ROOT_DIR" diff --cached --quiet; then
+pin_paths=(Manifest/swiftrip-tools.json Manifest/sources.json)
+if git -C "$ROOT_DIR" diff --quiet HEAD -- "${pin_paths[@]}"; then
     echo "SwiftRip-Tools pins are already committed."
 else
-    git -C "$ROOT_DIR" commit -m "Update HandBrake $HANDBRAKE_VERSION and libdvdcss $LIBDVDCSS_VERSION"
+    git -C "$ROOT_DIR" commit -m "Update HandBrake $HANDBRAKE_VERSION and libdvdcss $LIBDVDCSS_VERSION" -- "${pin_paths[@]}"
 fi
 TOOLS_REVISION="$(git -C "$ROOT_DIR" rev-parse HEAD)"
+# Only the pins may come between the commit the package was built from and this one.
+if [[ "$TOOLS_REVISION" != "$START_REVISION" \
+    && "$(git -C "$ROOT_DIR" rev-parse "$TOOLS_REVISION^@")" != "$START_REVISION" ]]; then
+    echo "ERROR: Another commit was made in this checkout meanwhile. Nothing was published." >&2
+    exit 1
+fi
 
 echo "Creating a draft of release $RELEASE_TAG..."
 if ! created="$(gh api --method POST "repos/$TOOLS_REPOSITORY/releases" \
@@ -300,10 +310,12 @@ fi
 
 # Anything else that reached the branch could change what these pins mean, so it
 # is reconciled by hand. A push whose response was lost has already landed.
-if ! git -C "$ROOT_DIR" push origin "HEAD:$TARGET_BRANCH"; then
+if ! git -C "$ROOT_DIR" push origin "${TOOLS_REVISION}:refs/heads/${TARGET_BRANCH}"; then
     if [[ "$(remote_commit "refs/heads/$TARGET_BRANCH")" != "$TOOLS_REVISION" ]]; then
         stop_publishing "The release is published, but $TARGET_BRANCH did not take its pins."
     fi
 fi
 
+# The automatic update tells SwiftRip exactly this revision.
+print -r -- "$TOOLS_REVISION" > "$PREPARED_DIR/published-revision.txt"
 echo "Published $RELEASE_TAG at $TOOLS_REVISION."
