@@ -32,6 +32,9 @@ jobs:
       - name: Test artifact verification
         run: swift -swift-version 6 Scripts/test-verify-artifacts.swift
 
+      - name: Test packaging
+        run: swift -swift-version 6 Scripts/test-package.swift
+
       - name: Fetch Apple Silicon package
         run: Scripts/fetch-swiftrip-tools.zsh --arch arm64
 
