@@ -30,8 +30,8 @@ struct PublishTests {
 
         let folder = sandbox.root.appending(path: "published")
         let manifestFile = folder.appending(path: "swiftrip-tools.json"), sourcesFile = folder.appending(path: "sources.json")
-        try write(sandbox.file("Manifest/swiftrip-tools.json", at: tagged), to: manifestFile, executable: false)
-        try write(sandbox.file("Manifest/sources.json", at: tagged), to: sourcesFile, executable: false)
+        try place(sandbox.file("Manifest/swiftrip-tools.json", at: tagged), at: manifestFile)
+        try place(sandbox.file("Manifest/sources.json", at: tagged), at: sourcesFile)
         let manifest = try PackageManifest(contentsOf: manifestFile)
         #expect(manifest.version == release)
         #expect(sandbox.recorded("releases/101/assets") == "\(packageName) sha256:\(manifest.sha256)\n")
@@ -95,7 +95,7 @@ struct PublishTests {
     func `only the branch's latest commit is ever published`(checkout: String) throws {
         switch checkout {
         case "with an edited file":
-            try write("Not committed", to: sandbox.work.appending(path: "README.md"))
+            try place("Not committed", at: sandbox.work.appending(path: "README.md"))
         case "with a commit of its own":
             try git("commit", "--quiet", "--allow-empty", "-m", "Not reviewed", in: sandbox.work)
         default:
@@ -137,21 +137,21 @@ struct PublishTests {
         try sandbox.makeSourceTags()
         let folder = sandbox.work.appending(path: "PreparedToolUpdate")
         let readme = sandbox.work.appending(path: "README.md"), original = try text(of: readme)
-        if problem == "a folder prepared with uncommitted changes" { try write("Not committed", to: readme) }
+        if problem == "a folder prepared with uncommitted changes" { try place("Not committed", at: readme) }
         let prepared = try sandbox.prepare()
         #expect(prepared.succeeded, "\(prepared)")
         switch problem {
         case "another package":
-            try write("another package", to: folder.appending(path: "Packages/\(packageName)"))
+            try place("another package", at: folder.appending(path: "Packages/\(packageName)"))
         case "a manifest for another release":
-            try write(text(of: sandbox.work.appending(path: "Manifest/swiftrip-tools.json")), to: folder.appending(path: "Manifest/swiftrip-tools.json"))
+            try place(text(of: sandbox.work.appending(path: "Manifest/swiftrip-tools.json")), at: folder.appending(path: "Manifest/swiftrip-tools.json"))
         case "sources for another release":
-            try write(text(of: sandbox.work.appending(path: "Manifest/sources.json")), to: folder.appending(path: "Manifest/sources.json"))
+            try place(text(of: sandbox.work.appending(path: "Manifest/sources.json")), at: folder.appending(path: "Manifest/sources.json"))
         case "a folder prepared from an earlier commit":
             try git("commit", "--quiet", "--allow-empty", "-m", "Later", in: sandbox.work)
             try git("push", "--quiet", "origin", "main", in: sandbox.work)
         case "a folder prepared with uncommitted changes":
-            try write(original, to: readme)
+            try place(original, at: readme)
         default:
             try FileManager.default.removeItem(at: folder.appending(path: "Manifest/sources.json"))
         }

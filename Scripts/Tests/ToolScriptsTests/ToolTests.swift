@@ -63,7 +63,7 @@ struct ToolTests {
 
     @Test func `a missing or extra file is refused`() throws {
         let extra = artifacts.appending(path: "extra.txt")
-        try write("extra", to: extra)
+        try place("extra", at: extra)
         #expect(try !sandbox.run("verify").succeeded)
         try FileManager.default.removeItem(at: extra)
         #expect(try sandbox.run("verify").succeeded)
@@ -77,7 +77,7 @@ struct ToolTests {
         try sandbox.makeSourceTags()
         try sandbox.pin()
         // Stands in for a gzip that a developer has installed.
-        try write("#!/bin/zsh\nexit 1", to: sandbox.fake.appending(path: "gzip"), executable: true)
+        try place("#!/bin/zsh\nexit 1", at: sandbox.fake.appending(path: "gzip"), executable: true)
         let package = sandbox.work.appending(path: "Packages/\(packageName)")
         func makePackage(builtAt seconds: TimeInterval, permissions: Int) throws -> Data {
             for name in ["HandBrakeCLI", "libdvdcss.2.dylib"] {
@@ -109,15 +109,15 @@ struct ToolTests {
         try FileManager.default.copyItem(at: folder, to: contents)
         let tar = try runTool(["tar", "-czf", package.path, "-C", contents.deletingLastPathComponent().path, "macos-arm64"], in: sandbox.root)
         try #require(tar.succeeded, "\(tar)")
-        try write("""
+        try place("""
             {"version": "\(name)", "artifactName": "\(name).tar.gz", "url": "https://example.invalid/\(name).tar.gz", "sha256": "\(sha256(of: package))"}
-            """, to: sandbox.work.appending(path: "Manifest/swiftrip-tools.json"))
+            """, at: sandbox.work.appending(path: "Manifest/swiftrip-tools.json"))
         return package
     }
 
     /// What `curl` does with the file it is asked for, which is "$2" there.
     func download(_ script: String) throws {
-        try write("#!/bin/zsh\nwhile [[ $1 != -o ]]; do shift; done\n\(script)", to: sandbox.fake.appending(path: "curl"), executable: true)
+        try place("#!/bin/zsh\nwhile [[ $1 != -o ]]; do shift; done\n\(script)", at: sandbox.fake.appending(path: "curl"), executable: true)
     }
 
     /// Runs a command, and checks which tools are left, whether it built any, and that it
@@ -161,7 +161,7 @@ struct ToolTests {
         try restore("fetch", succeeds: true, leaves: new)
 
         let local = sandbox.work.appending(path: "Packages/pinned.tar.gz")
-        try write("suspect", to: local)
+        try place("suspect", at: local)
         try restore("bootstrap", succeeds: false, leaves: new)
         #expect(try text(of: local) == "suspect")
     }

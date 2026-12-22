@@ -46,12 +46,12 @@ struct SourceTests {
         let file = sandbox.root.appending(path: "A03.patch")
         let context = try sandbox.context(output: .nullDevice)
         for (before, after) in [("a\n\(old)\nb\n", "a\n\(new)\nb\n"), ("a\n\(new)\nb\n", "a\n\(new)\nb\n")] {
-            try write(before, to: file)
+            try place(before, at: file)
             try context.applyAppLibraryPatch(to: file)
             #expect(try text(of: file) == after)
         }
         for unclear in ["a\n", "\(old)\n\(old)\n", "\(old)\n\(new)\n"] {
-            try write(unclear, to: file)
+            try place(unclear, at: file)
             #expect(throws: ScriptError.self) { try context.applyAppLibraryPatch(to: file) }
             #expect(try text(of: file) == unclear)
         }
@@ -62,7 +62,7 @@ struct SourceTests {
     /// Checks for updates when upstream's newest HandBrake release has this tag. The results
     /// are the ones the workflow reads, or empty if the check stopped.
     func check(handbrakeTag: String) throws -> (result: Outcome, outputs: [String: String]) {
-        try write("#!/bin/zsh\nprint -r -- '{\"tag_name\":\"\(handbrakeTag)\"}'", to: sandbox.fake.appending(path: "curl"), executable: true)
+        try place("#!/bin/zsh\nprint -r -- '{\"tag_name\":\"\(handbrakeTag)\"}'", at: sandbox.fake.appending(path: "curl"), executable: true)
         let file = sandbox.root.appending(path: "outputs-\(UUID().uuidString)")
         let result = try sandbox.run("check-updates") { $0.environment["GITHUB_OUTPUT"] = file.path }
         let lines = ((try? text(of: file)) ?? "").split(separator: "\n").map { $0.split(separator: "=", maxSplits: 1).map(String.init) }
@@ -95,7 +95,7 @@ struct SourceTests {
         let original = try text(of: file)
         let broken = original.replacing("\"version\": \"\(pinned)\"", with: "\"version\": \"nightly-\(pinned)\"")
         try #require(broken != original)
-        try write(broken, to: file)
+        try place(broken, at: file)
         // The other tool has an update.
         let result = try check(handbrakeTag: "99.0.0")
         #expect(!result.result.succeeded && result.outputs.isEmpty, "\(result.result)")

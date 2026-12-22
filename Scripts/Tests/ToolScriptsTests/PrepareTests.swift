@@ -42,14 +42,14 @@ struct PrepareTests {
         try sandbox.pin()
         try sandbox.turnOn("fail-build")
         let letter = sandbox.root.appending(path: "Documents/letter.txt")
-        try write("letter", to: letter, executable: false)
+        try place("letter", at: letter)
         let refused = try prepare(into: letter.deletingLastPathComponent().path)
         #expect(!refused.succeeded && refused.output.contains("already exists"), "\(refused)")
         #expect(try text(of: letter) == "letter")
 
         // A folder that appears while the tags are looked up is somebody else's too.
         let late = sandbox.root.appending(path: "Late/letter.txt")
-        try write(late.path, to: sandbox.fake.appending(path: "late-file"))
+        try place(late.path, at: sandbox.fake.appending(path: "late-file"))
         let interrupted = try prepare(into: late.deletingLastPathComponent().path)
         #expect(!interrupted.succeeded && interrupted.output.contains("could not be made"), "\(interrupted)")
         #expect(try text(of: late) == "letter" && !sandbox.isBuilt)
@@ -62,7 +62,7 @@ struct PrepareTests {
         // Its own folder is replaced, however it is named.
         for folder in [nil, "PreparedToolUpdate", sandbox.work.appending(path: "PreparedToolUpdate").path] {
             let earlier = sandbox.work.appending(path: "PreparedToolUpdate/earlier.txt")
-            try write("earlier", to: earlier, executable: false)
+            try place("earlier", at: earlier)
             let replaced = try prepare(into: folder)
             #expect(replaced.output.contains("Building libdvdcss") && !isPresent(earlier), "\(replaced)")
         }
@@ -106,15 +106,15 @@ struct PrepareTests {
         }
         let version = tool == .handbrake ? "99.0.0" : "9.9.9"
         let source = sandbox.work.appending(path: "Source/\(tool.name)-\(version)-swiftrip")
-        try write("Finder", to: source.appending(path: "contrib/.DS_Store"), executable: false)
+        try place("Finder", at: source.appending(path: "contrib/.DS_Store"))
         for path in [tool == .handbrake ? handBrakePatchPath : "meson.build", "contrib/added.patch"] {
             let file = source.appending(path: path)
             let before = try? text(of: file)
-            try write("mine", to: file, executable: false)
+            try place("mine", at: file)
             let (result, isBuilt) = try build()
             #expect(!result.succeeded && !isBuilt && result.output.contains(path), "\(result)")
             #expect(try text(of: file) == "mine")
-            if let before { try write(before, to: file) } else { try FileManager.default.removeItem(at: file) }
+            if let before { try place(before, at: file) } else { try FileManager.default.removeItem(at: file) }
         }
         let (restored, isBuilt) = try build()
         #expect(restored.succeeded && isBuilt, "\(restored)")

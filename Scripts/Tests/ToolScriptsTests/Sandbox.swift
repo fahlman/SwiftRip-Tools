@@ -36,7 +36,7 @@ final class Sandbox {
             try FileManager.default.copyItem(at: source, to: copy)
         }
         for (name, script) in ["gh": fakeGitHub, "git": fakeGit, "meson": fakeMeson, "ninja": fakeNinja, "curl": "#!/bin/zsh\nexit 1"] {
-            try write(script, to: fake.appending(path: name), executable: true)
+            try place(script, at: fake.appending(path: name), executable: true)
         }
 
         try git("init", "--quiet", "--bare", "--initial-branch=main", origin.path, in: root)
@@ -50,10 +50,10 @@ final class Sandbox {
             let source = upstream(tool)
             switch tool {
             case .handbrake:
-                try write(fakeConfigure, to: source.appending(path: "configure"), executable: true)
-                try write(#"+  #define CSS_USR_LOCAL_LIB "/usr/local/lib/libdvdcss.2.dylib""#, to: source.appending(path: handBrakePatchPath))
+                try place(fakeConfigure, at: source.appending(path: "configure"), executable: true)
+                try place(#"+  #define CSS_USR_LOCAL_LIB "/usr/local/lib/libdvdcss.2.dylib""#, at: source.appending(path: handBrakePatchPath))
             case .libdvdcss:
-                try write("original", to: source.appending(path: "meson.build"))
+                try place("original", at: source.appending(path: "meson.build"))
             }
             try git("init", "--quiet", "--initial-branch=main", in: source)
             try commitAll("One", in: source)
@@ -133,7 +133,7 @@ final class Sandbox {
         return checkout
     }
 
-    func turnOn(_ fault: String) throws { try write("", to: fake.appending(path: fault)) }
+    func turnOn(_ fault: String) throws { try place("", at: fake.appending(path: fault)) }
     func turnOff(_ fault: String) throws { try FileManager.default.removeItem(at: fake.appending(path: fault)) }
 
     func head() throws -> String { try git("rev-parse", "main", in: origin) }
@@ -203,9 +203,10 @@ func commitAll(_ message: String, in directory: URL) throws {
     try git("commit", "--quiet", "-m", message, in: directory)
 }
 
-func write(_ text: String, to file: URL, executable: Bool) throws {
+/// Writes a file, and first makes the folder it goes in.
+func place(_ text: String, at file: URL, executable: Bool = false) throws {
     try makeFolder(file.deletingLastPathComponent())
-    try write(text, to: file)
+    try Data(text.utf8).write(to: file)
     if executable { try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path) }
 }
 
@@ -215,7 +216,7 @@ func text(of file: URL) throws -> String { try String(contentsOf: file, encoding
 
 func compile(_ source: String, to file: URL, slices: [String] = ["arm64"], options: [String] = []) throws {
     let code = file.deletingLastPathComponent().appending(path: "\(file.lastPathComponent)-\(UUID().uuidString).c")
-    try write(source, to: code)
+    try place(source, at: code)
     defer { try? FileManager.default.removeItem(at: code) }
     let result = try runTool(["xcrun", "clang", "-mmacosx-version-min=11.0"] + slices.flatMap { ["-arch", $0] }
         + options + [code.path, "-o", file.path], in: file.deletingLastPathComponent())

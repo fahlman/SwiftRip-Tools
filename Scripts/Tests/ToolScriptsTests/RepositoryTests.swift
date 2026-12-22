@@ -11,7 +11,7 @@ struct RepositoryTests {
         let clean = try sandbox.run("validate")
         #expect(clean.succeeded, "\(clean)")
         let notes = sandbox.work.appending(path: "Notes/ArtifactLayout.md")
-        try write(text(of: notes) + "A line that ends with a space \n", to: notes)
+        try place(text(of: notes) + "A line that ends with a space \n", at: notes)
         try commitAll("Add a line", in: sandbox.work)
         let result = try sandbox.run("validate")
         #expect(!result.succeeded && result.output.contains("trailing whitespace"), "\(result)")
@@ -20,7 +20,7 @@ struct RepositoryTests {
     @Test(arguments: ["PreparedToolUpdate/Packages/candidate.tar.gz", "Notes/.DS_Store", "Scripts/.build/debug.yaml"])
     func `validation finds committed files that Git ignores`(path: String) throws {
         let sandbox = try Sandbox()
-        try write("generated\n", to: sandbox.work.appending(path: path), executable: false)
+        try place("generated\n", at: sandbox.work.appending(path: path))
         try git("add", "--force", path, in: sandbox.work)
         try git("commit", "--quiet", "-m", "Add a generated file", in: sandbox.work)
         let result = try sandbox.run("validate")
@@ -34,14 +34,14 @@ struct RepositoryTests {
         let commit = String(repeating: "1", count: 40)
         try sandbox.pin(handbrake: commit, libdvdcss: commit)
         let manifest = sandbox.work.appending(path: "Manifest/swiftrip-tools.json")
-        try write(text(of: manifest).replacing(/"version": "[^"]*"/, with: "\"version\": \"\(version)\""), to: manifest)
+        try place(text(of: manifest).replacing(/"version": "[^"]*"/, with: "\"version\": \"\(version)\""), at: manifest)
         let result = try sandbox.run("validate")
         #expect(result.succeeded == isValid, "\(result)")
     }
 
     @Test func `validation finds a broken shell script`() throws {
         let sandbox = try Sandbox()
-        try write("#!/bin/zsh\nif true; then\n", to: sandbox.work.appending(path: "Scripts/select-xcode.zsh"))
+        try place("#!/bin/zsh\nif true; then\n", at: sandbox.work.appending(path: "Scripts/select-xcode.zsh"))
         #expect(try !sandbox.run("validate").succeeded)
     }
 
@@ -99,11 +99,11 @@ struct RepositoryTests {
         let developer = applications.appending(path: "Xcode_27.3.app/Contents/Developer")
         try makeFolder(developer)
         if let build {
-            try write("#!/bin/zsh\nprint 'Xcode 27.3'\nprint 'Build version \(build)'\n",
-                      to: developer.appending(path: "usr/bin/xcodebuild"), executable: true)
+            try place("#!/bin/zsh\nprint 'Xcode 27.3'\nprint 'Build version \(build)'\n",
+                      at: developer.appending(path: "usr/bin/xcodebuild"), executable: true)
         }
         let exported = applications.appending(path: "github-env")
-        try write("", to: exported)
+        try place("", at: exported)
         let script = repositoryRoot.appending(path: "Scripts/select-xcode.zsh").path
         let result = try runTool(["env", "GITHUB_ENV=\(exported.path)", script, applications.path], in: applications)
         #expect(result.succeeded == isChosen, "\(result)")
