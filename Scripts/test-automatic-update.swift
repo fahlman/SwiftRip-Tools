@@ -436,7 +436,7 @@ try test("a publish whose response is lost is verified and completed") { sandbox
     expect(tagged == head, "the branch takes the tagged commit", result)
 }
 
-try test("a build stops when its source files were changed") { sandbox in
+try test("a build stops when source files were changed or added") { sandbox in
     // Stands in for both source repositories, with a build that only says it started.
     let fork = sandbox.root.appending(path: "fork")
     let standIn = fork.appending(path: "configure")
@@ -466,12 +466,19 @@ try test("a build stops when its source files were changed") { sandbox in
             let result = try build()
             expect(result.output.contains("stand-in build"), "\(name) builds from a \(copy) copy", result)
         }
-        let file = sandbox.work.appending(path: "Source/\(name)-99.0.0-swiftrip/meson.build")
-        try write("changed", to: file)
-        let result = try build()
-        expect(result.status != 0 && !result.output.contains("stand-in build"), "a changed \(name) copy is not built", result)
-        expect(result.output.contains("meson.build"), "the changed \(name) file is named", result)
-        expect(try String(contentsOf: file, encoding: .utf8) == "changed\n", "the changed \(name) file is kept", result)
+        let source = sandbox.work.appending(path: "Source/\(name)-99.0.0-swiftrip")
+        try write("Finder", to: source.appending(path: "contrib/.DS_Store"))
+        for (path, before) in [("meson.build", "original"), ("contrib/added.patch", nil)] as [(String, String?)] {
+            let file = source.appending(path: path)
+            try write("mine", to: file)
+            let result = try build()
+            expect(result.status != 0 && !result.output.contains("stand-in build"), "\(name) with a different \(path) is not built", result)
+            expect(result.output.contains(path), "\(path) is named", result)
+            expect(try String(contentsOf: file, encoding: .utf8) == "mine\n", "\(path) is kept", result)
+            if let before { try write(before, to: file) } else { try FileManager.default.removeItem(at: file) }
+        }
+        let restored = try build()
+        expect(restored.output.contains("stand-in build"), "\(name) builds again once the files are put back", restored)
     }
 }
 

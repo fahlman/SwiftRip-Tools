@@ -46,14 +46,6 @@ jobs:
             --handbrake-version "${{ inputs.handbrake_version }}" \
             --output-dir PreparedToolUpdate
 
-      - name: Check that the build left its sources unchanged
-        # Otherwise the next build on the same Mac would refuse to use them again.
-        run: |
-          for source in Source/*/; do
-            git -C "$source" status --short
-            git -C "$source" diff --exit-code --stat HEAD
-          done
-
       - name: Write job summary
         if: always()
         run: |
