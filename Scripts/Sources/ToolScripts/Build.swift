@@ -18,15 +18,22 @@ extension Context {
         say("\nSwiftRip-Tools build complete.")
     }
 
-    /// A tool's build and install folders, both made anew for each build.
-    private func emptyBuildFolders(_ tool: Tool) throws -> (build: URL, prefix: URL) {
+    private struct BuildFolders {
+        var source: URL
+        var build: URL
+        var prefix: URL
+    }
+
+    /// A tool's own folder in Build, made anew for each build and holding its pinned source.
+    private func startBuild(of tool: Tool, _ pinned: PinnedSource) throws -> BuildFolders {
+        say("\nBuilding \(tool.fileName) \(pinned.version)...")
         let folder = root.appending(path: "Build/\(tool.name.lowercased())")
-        let build = folder.appending(path: Settings.architecture)
-        let prefix = folder.appending(path: "\(Settings.architecture)-prefix")
-        try removeIfPresent(build)
-        try removeIfPresent(prefix)
+        try removeIfPresent(folder)
         try makeFolder(folder)
-        return (build, prefix)
+        let source = folder.appending(path: "source")
+        try checkOutPinnedSource(tool, pinned, to: source)
+        return BuildFolders(source: source, build: folder.appending(path: Settings.architecture),
+                            prefix: folder.appending(path: "\(Settings.architecture)-prefix"))
     }
 
     /// Settings and libraries from the building Mac must not reach a tool. That includes the
@@ -48,13 +55,11 @@ extension Context {
     }
 
     private func buildLibdvdcss(_ pinned: PinnedSource) throws {
-        say("\nBuilding libdvdcss \(pinned.version)...")
-        let source = try preparePinnedSource(.libdvdcss, pinned)
-        try requireFile(source.appending(path: "meson.build"), "meson.build in the libdvdcss source")
+        let folders = try startBuild(of: .libdvdcss, pinned)
+        try requireFile(folders.source.appending(path: "meson.build"), "meson.build in the libdvdcss source")
 
-        let (build, prefix) = try emptyBuildFolders(.libdvdcss)
         let target = "'-arch', '\(Settings.architecture)', '-mmacosx-version-min=\(Settings.minimumMacOS)'"
-        let machine = build.deletingLastPathComponent().appending(path: "\(Settings.architecture)-meson.ini")
+        let machine = folders.build.deletingLastPathComponent().appending(path: "\(Settings.architecture)-meson.ini")
         try write("""
             [binaries]
             c = 'clang'
@@ -74,35 +79,33 @@ extension Context {
 
             """, to: machine)
         let builder = withoutLocalSettings
-        try builder.run("meson", ["setup", build.path, source.path, "--prefix", prefix.path, "--libdir", "lib",
-                                  "--buildtype", "release", "--default-library", "shared", "--native-file", machine.path])
-        try builder.run("ninja", ["-C", build.path])
-        try builder.run("ninja", ["-C", build.path, "install"])
+        try builder.run("meson", ["setup", folders.build.path, folders.source.path, "--prefix", folders.prefix.path,
+                                  "--libdir", "lib", "--buildtype", "release", "--default-library", "shared", "--native-file", machine.path])
+        try builder.run("ninja", ["-C", folders.build.path])
+        try builder.run("ninja", ["-C", folders.build.path, "install"])
 
-        let artifact = try install(prefix.appending(path: "lib/\(Tool.libdvdcss.fileName)"), as: .libdvdcss)
+        let artifact = try install(folders.prefix.appending(path: "lib/\(Tool.libdvdcss.fileName)"), as: .libdvdcss)
         try run("install_name_tool", ["-id", "@rpath/\(Tool.libdvdcss.fileName)", artifact.path])
     }
 
     private func buildHandBrake(_ pinned: PinnedSource) throws {
-        say("\nBuilding HandBrakeCLI \(pinned.version)...")
-        let source = try preparePinnedSource(.handbrake, pinned)
+        let folders = try startBuild(of: .handbrake, pinned)
         // Checked now, since the same fault in the finished tool shows only after a long build.
-        let patch = source.appending(path: handBrakePatchPath)
+        let patch = folders.source.appending(path: handBrakePatchPath)
         try requireFile(patch, "SwiftRip patch in the HandBrake source")
         try requireAppLibraryPath(in: patch)
 
-        let (build, prefix) = try emptyBuildFolders(.handbrake)
         let builder = withoutLocalSettings.setting([
             "MACOSX_DEPLOYMENT_TARGET": Settings.minimumMacOS,
-            "PKG_CONFIG_LIBDIR": build.appending(path: "contrib/lib/pkgconfig").path,
+            "PKG_CONFIG_LIBDIR": folders.build.appending(path: "contrib/lib/pkgconfig").path,
             "PATH": "/opt/homebrew/bin:/usr/local/bin:/opt/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
         ])
         try builder.run("./configure", [
             "--force", "--disable-xcode", "--optimize", "size-aggressive",
             "--disable-x265", "--disable-fdk-aac", "--disable-ffmpeg-aac", "--disable-ffmpeg-prores", "--disable-libdovi",
             "--arch", Settings.architecture, "--minver", Settings.minimumMacOS,
-            "--build", build.path, "--prefix", prefix.path, "--launch", "--launch-jobs", "0",
-        ], in: source)
-        _ = try install(build.appending(path: Tool.handbrake.fileName), as: .handbrake)
+            "--build", folders.build.path, "--prefix", folders.prefix.path, "--launch", "--launch-jobs", "0",
+        ], in: folders.source)
+        _ = try install(folders.build.appending(path: Tool.handbrake.fileName), as: .handbrake)
     }
 }

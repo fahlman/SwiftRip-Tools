@@ -91,11 +91,15 @@ struct PublishTests {
 
     // MARK: Before anything is published
 
-    @Test(arguments: ["with an edited file", "with a commit of its own", "behind the branch"])
+    @Test(arguments: ["with an edited file", "with a new file", "with a commit of its own", "whose state cannot be read", "behind the branch"])
     func `only the branch's latest commit is ever published`(checkout: String) throws {
         switch checkout {
         case "with an edited file":
             try place("Not committed", at: sandbox.work.appending(path: "README.md"))
+        case "with a new file":
+            try place("Not committed", at: sandbox.work.appending(path: "Notes/Added.md"))
+        case "whose state cannot be read":
+            try sandbox.turnOn("fail-status")
         case "with a commit of its own":
             try git("commit", "--quiet", "--allow-empty", "-m", "Not reviewed", in: sandbox.work)
         default:
@@ -115,6 +119,26 @@ struct PublishTests {
         #expect(!result.succeeded && result.output.contains("Nothing was published"), "\(result)")
         #expect(try git("log", "-1", "--format=%s", "main", in: sandbox.origin) == "Meanwhile")
         #expect(sandbox.uploads == 0 && !sandbox.isSwiftRipNotified)
+    }
+
+    @Test(arguments: ["commit", "stage"])
+    func `a checkout that changed during the build is not published`(change: String) throws {
+        try sandbox.turnOn("\(change)-during-build")
+        let result = try sandbox.updateAutomatically()
+        try expectStopped(result)
+        #expect(sandbox.isBuilt && result.output.contains("Nothing was published"), "\(result)")
+        #expect(try sandbox.uploads == 0 && sandbox.draft().isEmpty && sandbox.releaseTag().isEmpty)
+    }
+
+    @Test func `a longer ref that ends like the branch or tag is not mistaken for it`() throws {
+        let other = try git("commit-tree", "main^{tree}", "-m", "Other", in: sandbox.origin)
+        // Git lists these first.
+        for ref in ["refs/heads/main", "refs/tags/\(release)"] {
+            try git("update-ref", "refs/another/\(ref)", other, in: sandbox.origin)
+        }
+        let result = try sandbox.updateAutomatically()
+        #expect(result.succeeded && sandbox.isSwiftRipNotified, "\(result)")
+        #expect(try sandbox.releaseTag() == sandbox.head())
     }
 
     @Test func `a failed lookup is not treated as absence`() throws {

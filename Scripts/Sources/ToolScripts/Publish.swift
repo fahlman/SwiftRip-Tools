@@ -16,18 +16,21 @@ struct Publisher {
 
     private var releases: String { "repos/\(Settings.repository)/releases" }
 
-    /// Stops unless this release could be published from this checkout.
-    func requirePublishable() throws {
+    /// Stops unless this release could be published from this checkout. Returns the commit
+    /// that the checkout and the branch are both at.
+    @discardableResult
+    func requirePublishable() throws -> String {
         try context.requireTools(["gh", "git"])
-        try requireLatestBranch()
+        let revision = try requireLatestBranch()
         try requireUnpublishedRelease()
+        return revision
     }
 
     /// Commits the update's pins, publishes its package as a release tagged at that commit,
     /// then pushes the pins. Returns that commit.
     mutating func publish(_ update: PreparedUpdate) throws -> String {
-        try requirePreparedHere(update)
-        try requirePublishable()
+        let start = try requirePublishable()
+        try require(update, preparedFrom: start)
         context.say("SwiftRip-Tools publish")
         context.say("Release: \(release.name)")
         context.say("Package: \(update.package.path)")
@@ -42,13 +45,17 @@ struct Publisher {
         // The branch takes the new pins only after the release is verified, so it never
         // names a package that cannot be downloaded.
         context.say("Committing updated SwiftRip-Tools pins...")
-        try git("add", "Manifest/swiftrip-tools.json", "Manifest/sources.json")
-        if try context.status(of: "git", ["diff", "--cached", "--quiet"]) == 0 {
+        let pins = ["Manifest/swiftrip-tools.json", "Manifest/sources.json"]
+        if try context.status(of: "git", ["diff", "--quiet", "HEAD", "--"] + pins) == 0 {
             context.say("SwiftRip-Tools pins are already committed.")
         } else {
-            try git("commit", "-m", "Update HandBrake \(release.handbrake) and libdvdcss \(release.libdvdcss)")
+            try context.run("git", ["commit", "-m", "Update HandBrake \(release.handbrake) and libdvdcss \(release.libdvdcss)", "--"] + pins)
         }
         let revision = try context.head(of: context.root)
+        // Only the pins may come between the commit the package was built from and this one.
+        guard try revision == start || context.capture("git", ["rev-parse", "\(revision)^@"]) == start else {
+            throw ScriptError("Another commit was made in this checkout meanwhile. Nothing was published.")
+        }
 
         context.say("Creating a draft of release \(release.name)...")
         guard let created = try? api("--method", "POST", releases, "-f", "tag_name=\(release.name)", "-f", "name=\(release.name)",
@@ -88,7 +95,7 @@ struct Publisher {
 
         // Anything else that reached the branch could change what these pins mean, so it is
         // reconciled by hand. A push whose response was lost has already landed.
-        if (try? git("push", "origin", "HEAD:\(Settings.branch)")) == nil,
+        if (try? git("push", "origin", "\(revision):refs/heads/\(Settings.branch)")) == nil,
            (try? remoteCommit("refs/heads/\(Settings.branch)")) != revision {
             throw stopped("The release is published, but \(Settings.branch) did not take its pins.")
         }
@@ -100,10 +107,9 @@ struct Publisher {
 
     /// The prepared folder must agree with itself and with the naming rule, and come from the
     /// scripts in this checkout, which the release's tag offers as the package's source.
-    private func requirePreparedHere(_ update: PreparedUpdate) throws {
+    private func require(_ update: PreparedUpdate, preparedFrom revision: String) throws {
         try requireFile(update.toolsRevision, "record of the commit the folder was prepared from")
         let prepared = try String(contentsOf: update.toolsRevision, encoding: .utf8).trimmingCharacters(in: .newlines)
-        let revision = try context.head(of: context.root)
         guard prepared == revision else {
             throw ScriptError("""
                 The package was prepared from \(prepared), but this checkout is at \(revision).
@@ -124,12 +130,15 @@ struct Publisher {
     }
 
     /// What this checkout holds becomes the release and then the branch, so it must be
-    /// exactly the branch's latest commit.
-    private func requireLatestBranch() throws {
-        guard try context.capture("git", ["status", "--porcelain", "--untracked-files=no"]).isEmpty else {
-            throw ScriptError("This checkout has changes that are not committed. Nothing was published.")
+    /// exactly the branch's latest commit. Returns that commit.
+    private func requireLatestBranch() throws -> String {
+        guard let changes = try? context.capture("git", ["status", "--porcelain", "--untracked-files=all"]),
+              let revision = try? context.head(of: context.root) else {
+            throw ScriptError("Could not read the state of this checkout. Nothing was published.")
         }
-        let revision = try context.head(of: context.root)
+        guard changes.isEmpty else {
+            throw ScriptError("This checkout has changes that are not committed. Nothing was published.\n\(changes)")
+        }
         let latest: String?
         do {
             latest = try remoteCommit("refs/heads/\(Settings.branch)")
@@ -142,6 +151,7 @@ struct Publisher {
                 Nothing was published. Run this again from a fresh copy of the latest \(Settings.branch).
                 """)
         }
+        return revision
     }
 
     private func requireUnpublishedRelease() throws {
@@ -193,7 +203,7 @@ struct Publisher {
 
     /// The commit a ref names in this repository on GitHub, or nil if it does not exist.
     private func remoteCommit(_ ref: String) throws -> String? {
-        try context.capture("git", ["ls-remote", "origin", ref]).split(separator: "\t").first.map(String.init)
+        context.commitsByRef(try context.capture("git", ["ls-remote", "origin", ref]))[ref]
     }
 
     // MARK: - Stopping

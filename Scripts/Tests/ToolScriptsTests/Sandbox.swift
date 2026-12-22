@@ -264,6 +264,14 @@ if [[ -f "$FAKE/move-main-during-build" ]]; then
     export GIT_DIR="$FAKE_ORIGIN"
     git update-ref refs/heads/main "$(git commit-tree 'main^{tree}' -p main -m Meanwhile)"
 fi
+# This source is in Build/handbrake/source.
+if [[ -f "$FAKE/commit-during-build" ]]; then
+    git -C ../../.. commit --quiet --allow-empty -m Meanwhile
+fi
+if [[ -f "$FAKE/stage-during-build" ]]; then
+    print Meanwhile >> ../../../README.md
+    git -C ../../.. add README.md
+fi
 mkdir -p "$build"
 cp "$STAND_INS/HandBrakeCLI" "$build/HandBrakeCLI"
 """
@@ -290,10 +298,11 @@ if [[ "${3-}" == install ]]; then
 fi
 """
 
-/// The real Git. It can make a push succeed on the server while reporting failure, and
-/// make somebody else's file appear while tags are looked up.
+/// The real Git. It can make a push succeed on the server while reporting failure, make a
+/// status check fail, and make somebody else's file appear while tags are looked up.
 private let fakeGit = """
 #!/bin/zsh
+[[ -f "$FAKE/fail-status" && "$*" == "status --porcelain "* ]] && exit 128
 if [[ -f "$FAKE/late-file" && "$*" == *ls-remote* ]]; then
     file="$(<"$FAKE/late-file")"
     mkdir -p "${file:h}"
@@ -301,7 +310,7 @@ if [[ -f "$FAKE/late-file" && "$*" == *ls-remote* ]]; then
 fi
 /usr/bin/git "$@"
 result=$?
-[[ -f "$FAKE/lose-push" && "$*" == "push origin HEAD:main" ]] && exit 1
+[[ -f "$FAKE/lose-push" && "$*" == "push origin "*":refs/heads/main" ]] && exit 1
 exit $result
 """
 

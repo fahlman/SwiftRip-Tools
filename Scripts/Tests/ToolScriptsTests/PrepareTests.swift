@@ -93,41 +93,34 @@ struct PrepareTests {
     }
 
     @Test(arguments: Tool.allCases)
-    func `a build stops when source files were changed or added`(tool: Tool) throws {
+    func `a build uses only the pinned source, whatever an earlier copy holds`(tool: Tool) throws {
         try sandbox.pin()
-        func build() throws -> (result: Outcome, isBuilt: Bool) {
-            try? sandbox.turnOff("builds")
-            return (try sandbox.run("build", "--only", tool.name), sandbox.isBuilt)
-        }
-        // The first makes a copy of the source, and the second uses it again.
+        // Builds used to keep their copies here, so one may hold someone's work.
+        let earlier = sandbox.work.appending(path: "Source/\(tool.name)-\(tool == .handbrake ? "99.0.0" : "9.9.9")-swiftrip/meson.build")
+        try place("changed by hand", at: earlier)
+
+        let source = sandbox.work.appending(path: "Build/\(tool.name.lowercased())/source")
+        let pinned = tool == .handbrake ? handBrakePatchPath : "meson.build"
+        let added = ["download/archive.tar.gz", "contrib/libdvdread/A99-added.patch"]
         for _ in 1...2 {
-            let (result, isBuilt) = try build()
-            #expect(result.succeeded && isBuilt, "\(result)")
+            let result = try sandbox.run("build", "--only", tool.name)
+            #expect(result.succeeded && sandbox.isBuilt, "\(result)")
+            #expect(try git("rev-parse", "HEAD", in: source) == sandbox.sourceTag(tool))
+            #expect(try !text(of: source.appending(path: pinned)).contains("changed by hand"))
+            for path in added { #expect(!isPresent(source.appending(path: path))) }
+            // Changes that Git does not report: a marked file, ignored ones, and a commit.
+            try git("update-index", "--assume-unchanged", pinned, in: source)
+            try place("*", at: source.appending(path: ".git/info/exclude"))
+            for path in added + [pinned] { try place("changed by hand", at: source.appending(path: path)) }
+            try git("commit", "--quiet", "--allow-empty", "-m", "Made by hand", in: source)
+            #expect(try git("status", "--porcelain", in: source).isEmpty)
         }
-        let version = tool == .handbrake ? "99.0.0" : "9.9.9"
-        let source = sandbox.work.appending(path: "Source/\(tool.name)-\(version)-swiftrip")
-        try place("Finder", at: source.appending(path: "contrib/.DS_Store"))
-        for path in [tool == .handbrake ? handBrakePatchPath : "meson.build", "contrib/added.patch"] {
-            let file = source.appending(path: path)
-            let before = try? text(of: file)
-            try place("mine", at: file)
-            let (result, isBuilt) = try build()
-            #expect(!result.succeeded && !isBuilt && result.output.contains(path), "\(result)")
-            #expect(try text(of: file) == "mine")
-            if let before { try place(before, at: file) } else { try FileManager.default.removeItem(at: file) }
-        }
-        let (restored, isBuilt) = try build()
-        #expect(restored.succeeded && isBuilt, "\(restored)")
+        #expect(try text(of: earlier) == "changed by hand")
     }
 
-    @Test func `a source folder at another commit is replaced`() throws {
-        try sandbox.pin()
-        let source = sandbox.work.appending(path: "Source/libdvdcss-9.9.9-swiftrip")
-        try makeFolder(source.deletingLastPathComponent())
-        try git("clone", "--quiet", "--branch", "main", sandbox.swiftRip(.libdvdcss).path, source.path, in: sandbox.root)
-        #expect(try git("rev-parse", "HEAD", in: source) != sandbox.sourceTag(.libdvdcss))
+    @Test func `a source tag that moved is not built`() throws {
+        try sandbox.pin(libdvdcss: String(repeating: "1", count: 40))
         let result = try sandbox.run("build", "--only", "libdvdcss")
-        #expect(result.succeeded, "\(result)")
-        #expect(try git("rev-parse", "HEAD", in: source) == sandbox.sourceTag(.libdvdcss))
+        #expect(!result.succeeded && !sandbox.isBuilt && result.output.contains("not at the pinned"), "\(result)")
     }
 }
