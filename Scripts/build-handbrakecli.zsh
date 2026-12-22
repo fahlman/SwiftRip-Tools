@@ -34,6 +34,7 @@ require_command git
 mkdir -p "$BUILD_DIR"
 mkdir -p "$ARTIFACTS_DIR"
 
+trap remove_own_source EXIT ZERR
 prepare_pinned_source HandBrake "$HANDBRAKE_SOURCE_DIR" "$HANDBRAKE_SOURCE_URL" \
     "$HANDBRAKE_TAG" "$HANDBRAKE_COMMIT"
 
