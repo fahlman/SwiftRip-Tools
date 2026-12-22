@@ -139,9 +139,10 @@ command here asks for every check on every commit.
 ## Modules
 
 - `Scripts/` is a Swift package that owns the build, packaging and release workflow;
-  `Manifest/` owns the package URL and checksum, and the source pins. `Source/`,
-  `Build/`, `Artifacts/`, `Packages/`, and `PreparedToolUpdate/` contain source
-  workspaces or generated outputs; do not treat generated binaries as source changes.
+  `Manifest/` owns the package URL and checksum, and the source pins. `Build/`,
+  `Artifacts/`, `Packages/`, and `PreparedToolUpdate/` contain generated outputs,
+  including the sources each build checks out; do not treat them as source changes.
+  `Source/` can hold copies from before #47, which nothing uses.
 - In the package, `ToolScripts` holds everything the commands do and
   `swiftrip-tools` only starts them. `Commands.swift` alone reads the command line.
   `Settings.swift` holds what every step agrees on, `Release.swift` the versions, pins
