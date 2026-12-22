@@ -93,32 +93,38 @@ struct PrepareTests {
     }
 
     @Test(arguments: Tool.allCases)
-    func `a build uses only the pinned source, whatever an earlier copy holds`(tool: Tool) throws {
+    func `a build uses only the pinned source, and leaves any other copy alone`(tool: Tool) throws {
         try sandbox.pin()
         // Builds used to keep their copies here, so one may hold someone's work.
         let earlier = sandbox.work.appending(path: "Source/\(tool.name)-\(tool == .handbrake ? "99.0.0" : "9.9.9")-swiftrip/meson.build")
         try place("changed by hand", at: earlier)
 
         let source = sandbox.work.appending(path: "Build/\(tool.name.lowercased())/source")
-        let pinned = tool == .handbrake ? handBrakePatchPath : "meson.build"
-        let added = ["download/archive.tar.gz", "contrib/libdvdread/A99-added.patch"]
-        for round in 1...3 {
+        for _ in 1...2 {
             let result = try sandbox.run("build", "--only", tool.name)
-            #expect(result.succeeded && sandbox.isBuilt, "\(result)")
-            #expect(try git("rev-parse", "HEAD", in: source) == sandbox.sourceTag(tool))
-            #expect(try !text(of: source.appending(path: pinned)).contains("changed by hand"))
-            for path in added { #expect(!isPresent(source.appending(path: path))) }
-            // First, changes that Git does not report: a marked file and ignored ones. The commit
-            // waits a turn, since a build that noticed it would start over and pass.
-            if round == 1 {
-                try git("update-index", "--assume-unchanged", pinned, in: source)
-                try place("*", at: source.appending(path: ".git/info/exclude"))
-                for path in added + [pinned] { try place("changed by hand", at: source.appending(path: path)) }
-            } else {
-                try git("commit", "--quiet", "--allow-empty", "-m", "Made by hand", in: source)
-            }
-            #expect(try git("status", "--porcelain", in: source).isEmpty)
+            #expect(result.succeeded && !isPresent(source), "\(result)")
         }
+        // Each build recorded its source's commit, and any file that is not in it.
+        let used = try "\(sandbox.sourceTag(tool))\n"
+        #expect(sandbox.recorded("sources") == used + used)
+
+        // A copy where the build puts its own, with an edit that Git is told to skip.
+        for copy in ["checkout", "linked worktree", "plain folder"] {
+            let pinned = tool == .handbrake ? handBrakePatchPath : "meson.build"
+            switch copy {
+            case "checkout": try git("clone", "--quiet", sandbox.swiftRip(tool).path, source.path, in: sandbox.root)
+            case "linked worktree": try git("worktree", "add", "--quiet", "--detach", source.path, in: sandbox.swiftRip(tool))
+            default: break
+            }
+            if copy != "plain folder" { try git("update-index", "--assume-unchanged", pinned, in: source) }
+            let edited = [pinned, "download/archive.tar.gz"].map { source.appending(path: $0) }
+            for file in edited { try place("changed by hand", at: file) }
+            let result = try sandbox.run("build", "--only", tool.name)
+            #expect(!result.succeeded && result.output.contains("is already there"), "\(copy): \(result)")
+            for file in edited { #expect(try text(of: file) == "changed by hand", "\(copy): \(result)") }
+            try FileManager.default.moveItem(at: source, to: sandbox.root.appending(path: "moved \(copy)"))
+        }
+        #expect(sandbox.recorded("sources") == used + used)
         #expect(try text(of: earlier) == "changed by hand")
     }
 
