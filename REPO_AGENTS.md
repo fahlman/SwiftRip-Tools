@@ -97,7 +97,10 @@ command here asks for every check on every commit.
 - **Fast check, for changes that touch no build, package, or release behavior**
   (documentation, repository settings, workflow wiring, a toolchain note):
   `Scripts/validate-repo.zsh`. It checks whitespace in every tracked file, that no
-  generated output is tracked, and shell syntax; it builds nothing.
+  generated output is tracked, and shell syntax; it builds nothing. It reads the
+  tracked files as they are in the working folder, so CI's clean checkout checks
+  what is committed. It doesn't read untracked files, and a local edit can hide a
+  fault that is already committed.
 - **Publisher test**, for changes to any script it runs,
   `Scripts/lib/common.zsh`, or the release order:
   `swift -swift-version 6 Scripts/test-automatic-update.swift`. It runs against
