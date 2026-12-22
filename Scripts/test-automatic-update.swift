@@ -16,20 +16,18 @@ let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent().deleti
 // These stand in for zsh scripts and `gh`, which the scripts under test run.
 let fakeSync = """
 #!/bin/zsh
+set -eu
+source "${0:A:h}/lib/common.zsh"
 while (( $# )); do
     case $1 in
-        --handbrake-version) handbrake=$2 ;;
-        --libdvdcss-version) libdvdcss=$2 ;;
+        --handbrake-version) HANDBRAKE_VERSION=$2 ;;
+        --libdvdcss-version) LIBDVDCSS_VERSION=$2 ;;
         --output-file) output=$2 ;;
     esac
     shift
 done
-cat > "$output" <<METADATA
-handbrake_tag=swiftrip-handbrake-$handbrake
-handbrake_commit=\(handbrakeCommit)
-libdvdcss_tag=swiftrip-libdvdcss-$libdvdcss
-libdvdcss_commit=\(libdvdcssCommit)
-METADATA
+HANDBRAKE_COMMIT=\(handbrakeCommit) LIBDVDCSS_COMMIT=\(libdvdcssCommit)
+write_sources "$output"
 """
 
 let fakePrepare = """
@@ -37,20 +35,18 @@ let fakePrepare = """
 set -eu
 source "${0:A:h}/lib/common.zsh"
 while (( $# )); do
-    case $1 in
-        --handbrake-version) handbrake=$2 ;;
-        --libdvdcss-version) libdvdcss=$2 ;;
-        --output-dir) output=$2 ;;
-    esac
+    if [[ $1 == --output-dir ]]; then output=$2; fi
     shift
 done
-version="$(swiftrip_tools_package_version $handbrake $libdvdcss)"
+read_sources "$SOURCES_FILE"
+version="$(swiftrip_tools_package_version $HANDBRAKE_VERSION $LIBDVDCSS_VERSION)"
 name="$(swiftrip_tools_artifact_name $version)"
 mkdir -p "$output/Manifest" "$output/ReleaseNotes" "$output/Packages"
 print -r -- "${FAKE_PACKAGE:-package}" > "$output/Packages/$name"
 sha="$(sha256_file "$output/Packages/$name")"
 url="https://github.com/fahlman/SwiftRip-Tools/releases/download/$version/$name"
-print -r -- "{\\"toolsRevision\\":\\"$(git -C "${0:A:h}" rev-parse HEAD)\\",\\"handbrake\\":{\\"version\\":\\"$handbrake\\",\\"tag\\":\\"swiftrip-handbrake-$handbrake\\",\\"commit\\":\\"\(handbrakeCommit)\\"},\\"libdvdcss\\":{\\"version\\":\\"$libdvdcss\\",\\"tag\\":\\"swiftrip-libdvdcss-$libdvdcss\\",\\"commit\\":\\"\(libdvdcssCommit)\\"}}" > "$output/sources.json"
+git -C "${0:A:h}" rev-parse HEAD > "$output/tools-revision.txt"
+write_sources "$output/Manifest/sources.json"
 print -r -- "{\\"version\\":\\"$version\\",\\"artifactName\\":\\"$name\\",\\"url\\":\\"$url\\",\\"sha256\\":\\"$sha\\"}" > "$output/Manifest/swiftrip-tools.json"
 print -r -- "notes" > "$output/ReleaseNotes/$version.md"
 print -r -- "${GH_TOKEN-}${GITHUB_TOKEN-}${SWIFTRIP_AUTOMATION_TOKEN-}" > "$FAKE_GH/prepare-settings"
@@ -206,13 +202,6 @@ func write(_ text: String, to url: URL, executable: Bool = false) throws {
     }
 }
 
-func earlierReleases(_ sourceOffer: String) -> Substring {
-    guard let start = sourceOffer.range(of: "\n## Earlier Releases\n") else {
-        fatalError("SOURCE_OFFER.md has no Earlier Releases section")
-    }
-    return sourceOffer[start.lowerBound...]
-}
-
 struct Sandbox {
     let root: URL
     let origin: URL
@@ -267,14 +256,20 @@ struct Sandbox {
     /// The two steps a person runs, with the stand-in for preparing.
     func prepareByHand(in directory: URL? = nil, contents: String = "package") throws -> Result {
         try run(
-            ["Scripts/prepare-tool-update.zsh", "--handbrake-version", "99.0.0", "--libdvdcss-version", "9.9.9",
-             "--output-dir", "PreparedToolUpdate"],
+            ["Scripts/prepare-tool-update.zsh", "--output-dir", "PreparedToolUpdate"],
             in: directory ?? work,
-            environment: fakes.merging(["FAKE_PACKAGE": contents]) { _, new in new }
+            environment: fakes.merging(["FAKE_PACKAGE": contents, "SWIFTRIP_TOOLS_SOURCES": try sources().path]) { _, new in new }
         )
     }
     func publishByHand(in directory: URL? = nil) throws -> Result {
         try run(["Scripts/publish-swiftrip-tools.zsh"], in: directory ?? work, environment: fakes)
+    }
+
+    /// A sources file for versions this repository does not pin.
+    func sources(handbrake: String = handbrakeCommit, libdvdcss: String = libdvdcssCommit, libdvdcssVersion: String = "9.9.9") throws -> URL {
+        let file = root.appending(path: "sources-\(UUID().uuidString).json")
+        try write(#"{"handbrake":{"version":"99.0.0","commit":"\#(handbrake)"},"libdvdcss":{"version":"\#(libdvdcssVersion)","commit":"\#(libdvdcss)"}}"#, to: file)
+        return file
     }
 
     /// Runs again the way the next scheduled job would, from a new checkout.
@@ -362,15 +357,15 @@ try test("the update check never offers an older or unreadable version") { sandb
     expect(unreadable.result.status != 0 && unreadable.outputs.isEmpty, "an unreadable version stops the check", unreadable.result)
 
     // An unreadable pin stops the check even when the other tool has an update.
-    for (script, name, handbrakeTag) in [("build-handbrakecli.zsh", "HANDBRAKE_VERSION", "0.0.1"),
-                                         ("build-libdvdcss.zsh", "LIBDVDCSS_VERSION", "99.0.0")] {
-        let file = sandbox.work.appending(path: "Scripts/\(script)")
-        let original = try String(contentsOf: file, encoding: .utf8)
-        let broken = original.replacing("\n\(name)=\"", with: "\n\(name)=\"nightly-")
+    let file = sandbox.work.appending(path: "Manifest/sources.json")
+    let original = try String(contentsOf: file, encoding: .utf8)
+    for (name, handbrakeTag) in [("handbrake", "0.0.1"), ("libdvdcss", "99.0.0")] {
+        let version = "\"\(name)\": {\n    \"version\": \""
+        let broken = original.replacing(version, with: version + "nightly-")
         try broken.write(to: file, atomically: false, encoding: .utf8)
         let result = try check(handbrakeTag: handbrakeTag)
         expect(broken != original && result.result.status != 0 && result.outputs.isEmpty,
-               "an unreadable \(name) stops the check", result.result)
+               "an unreadable \(name) pin stops the check", result.result)
         try original.write(to: file, atomically: false, encoding: .utf8)
     }
 
@@ -380,7 +375,6 @@ try test("the update check never offers an older or unreadable version") { sandb
 }
 
 try test("the release, branch, and notification share one recorded commit") { sandbox in
-    let original = try sandbox.file("SOURCE_OFFER.md", at: "main")
     let result = try sandbox.publish()
     expect(result.status == 0, "publishing succeeds", result)
     let tagged = try sandbox.tagCommit()
@@ -393,39 +387,11 @@ try test("the release, branch, and notification share one recorded commit") { sa
     let manifest = try sandbox.file("Manifest/swiftrip-tools.json", at: tagged)
     let sha = sandbox.contents("releases/101/assets").split(separator: ":").last!.trimmingCharacters(in: .whitespacesAndNewlines)
     expect(manifest.contains(releaseTag) && manifest.contains(sha), "the manifest pins the uploaded package", result)
-    let handbrake = try sandbox.file("Scripts/build-handbrakecli.zsh", at: tagged)
-    let libdvdcss = try sandbox.file("Scripts/build-libdvdcss.zsh", at: tagged)
-    expect(handbrake.contains(handbrakeCommit), "the HandBrake source pin is current", result)
-    expect(libdvdcss.contains(libdvdcssCommit), "the libdvdcss source pin is current", result)
-    let offer = try sandbox.file("SOURCE_OFFER.md", at: tagged)
-    expect(offer.contains(libdvdcssCommit), "the source offer's current commit is updated", result)
-    expect(earlierReleases(offer) == earlierReleases(original), "earlier releases are not rewritten", result)
-}
-
-try test("a new version that begins with the old one is written once") { sandbox in
-    func pinned(_ name: String, in script: String) throws -> String {
-        let text = try sandbox.file(script, at: "main")
-        guard let line = text.split(separator: "\n").first(where: { $0.hasPrefix("\(name)=\"") }) else {
-            fatalError("\(script) does not set \(name)")
-        }
-        return String(line.split(separator: "\"")[1])
-    }
-    let old = (handbrake: try pinned("HANDBRAKE_VERSION", in: "Scripts/build-handbrakecli.zsh"),
-               libdvdcss: try pinned("LIBDVDCSS_VERSION", in: "Scripts/build-libdvdcss.zsh"))
-    // 1.11.2 becomes 1.11.20, and replacing it twice would leave 1.11.200.
-    let new = (handbrake: old.handbrake + "0", libdvdcss: old.libdvdcss + "0")
-    let result = try sandbox.publish(handbrake: new.handbrake, libdvdcss: new.libdvdcss)
-    expect(result.status == 0, "publishing succeeds", result)
-
-    for document in ["README.md", "SOURCE_OFFER.md", "THIRD_PARTY_NOTICES.md"] {
-        let text = try sandbox.file(document, at: "main").components(separatedBy: "\n## Earlier Releases\n")[0]
-        for (old, new, link) in [(old.handbrake, new.handbrake, "SwiftRip-HandBrake/tree/swiftrip-handbrake-"),
-                                 (old.libdvdcss, new.libdvdcss, "SwiftRip-libdvdcss/tree/swiftrip-libdvdcss-")] {
-            expect(text.contains(link + new), "\(document) links to the new source", result)
-            expect(!text.contains(new + "0"), "\(document) writes \(new) once", result)
-            expect(!text.replacing(new, with: "").contains(old), "\(document) no longer names \(old)", result)
-        }
-    }
+    let sources = try sandbox.file("Manifest/sources.json", at: tagged)
+    expect(sources.contains("99.0.0") && sources.contains(handbrakeCommit), "the HandBrake source pin is current", result)
+    expect(sources.contains("9.9.9") && sources.contains(libdvdcssCommit), "the libdvdcss source pin is current", result)
+    let changed = try git("diff", "--name-only", "\(tagged)~1", tagged, in: sandbox.origin)
+    expect(changed == "Manifest/sources.json\nManifest/swiftrip-tools.json", "nothing else is rewritten", result)
 }
 
 try test("a release that cannot be created changes nothing, and the next run succeeds") { sandbox in
@@ -489,7 +455,7 @@ try test("preparing never replaces a folder it did not make") { sandbox in
         at: repositoryRoot.appending(path: "Scripts/prepare-tool-update.zsh"),
         to: sandbox.work.appending(path: "Scripts/prepare-tool-update.zsh"))
     try write("#!/bin/zsh\necho stand-in build\nexit 1", to: sandbox.work.appending(path: "Scripts/build-swiftrip-tools.zsh"), executable: true)
-    for tag in ["99.0.0", "swiftrip-handbrake-99.0.0", "swiftrip-libdvdcss-9.9.9"] {
+    for tag in ["swiftrip-handbrake-99.0.0", "swiftrip-libdvdcss-9.9.9"] {
         try git("tag", tag, "main", in: sandbox.origin)
     }
     func prepare(into folder: String, environment: [String: String] = [:]) throws -> Result {
@@ -498,7 +464,6 @@ try test("preparing never replaces a folder it did not make") { sandbox in
              "--output-dir", folder],
             in: sandbox.work,
             environment: [
-                "SWIFTRIP_HANDBRAKE_UPSTREAM_REPOSITORY_URL": sandbox.origin.path,
                 "SWIFTRIP_HANDBRAKE_REPOSITORY_URL": sandbox.origin.path,
                 "SWIFTRIP_LIBDVDCSS_REPOSITORY_URL": sandbox.origin.path,
             ].merging(environment) { _, new in new }
@@ -567,6 +532,19 @@ try test("repository validation finds committed files that Git ignores") { sandb
     }
 }
 
+try test("repository validation compares the package with the source pins") { sandbox in
+    let manifest = sandbox.work.appending(path: "Manifest/swiftrip-tools.json")
+    let original = try String(contentsOf: manifest, encoding: .utf8).trimmingCharacters(in: .newlines)
+    for (version, valid) in [("handbrake-99.0.0-libdvdcss-9.9.9", true), (releaseTag, true),
+                             ("handbrake-99.0.0-libdvdcss-9.9.90", false), ("handbrake-98.0.0-libdvdcss-9.9.9", false)] {
+        try write(original.replacing(/"version": "[^"]*"/, with: "\"version\": \"\(version)\""), to: manifest)
+        try? FileManager.default.removeItem(at: sandbox.work.appending(path: "Manifest/sources.json"))
+        try FileManager.default.copyItem(at: sandbox.sources(), to: sandbox.work.appending(path: "Manifest/sources.json"))
+        let result = try run(["Scripts/validate-repo.zsh"], in: sandbox.work)
+        expect((result.status == 0) == valid, "\(version) is \(valid ? "accepted" : "refused")", result)
+    }
+}
+
 try test("a publish whose response is lost is verified and completed") { sandbox in
     try sandbox.set("lose-response")
     let result = try sandbox.publish()
@@ -587,17 +565,15 @@ try test("a build stops when source files were changed or added") { sandbox in
     try git("init", "--quiet", "--initial-branch=main", in: fork)
     try git("add", "--all", in: fork)
     try git("commit", "--quiet", "-m", "Source", in: fork)
-    try git("tag", "source", in: fork)
+    for tag in ["swiftrip-handbrake-99.0.0", "swiftrip-libdvdcss-99.0.0"] { try git("tag", tag, in: fork) }
     let commit = try git("rev-parse", "HEAD", in: fork)
 
+    let sources = try sandbox.sources(handbrake: commit, libdvdcss: commit, libdvdcssVersion: "99.0.0")
     for (script, name) in [("build-handbrakecli.zsh", "HandBrake"), ("build-libdvdcss.zsh", "libdvdcss")] {
-        let settings = "SWIFTRIP_\(name.uppercased())"
         func build() throws -> Result {
             try run(["Scripts/\(script)"], in: sandbox.work, environment: [
-                "\(settings)_VERSION": "99.0.0",
-                "\(settings)_REPOSITORY_URL": fork.path,
-                "\(settings)_SWIFTRIP_TAG": "source",
-                "\(settings)_SWIFTRIP_COMMIT": commit,
+                "SWIFTRIP_TOOLS_SOURCES": sources.path,
+                "SWIFTRIP_\(name.uppercased())_REPOSITORY_URL": fork.path,
                 "MESON_CMD": standIn.path,
                 "NINJA_CMD": "true",
             ])
@@ -759,8 +735,8 @@ try test("publishing by hand follows the same steps") { sandbox in
     let manifest = try sandbox.file("Manifest/swiftrip-tools.json", at: tagged)
     let sha = sandbox.contents("releases/101/assets").split(separator: ":").last!.trimmingCharacters(in: .whitespacesAndNewlines)
     expect(manifest.contains(releaseTag) && manifest.contains(sha), "the manifest pins the uploaded package", result)
-    let handbrake = try sandbox.file("Scripts/build-handbrakecli.zsh", at: tagged)
-    expect(handbrake.contains(handbrakeCommit), "the source pin is current", result)
+    let sources = try sandbox.file("Manifest/sources.json", at: tagged)
+    expect(sources.contains(handbrakeCommit), "the source pin is current", result)
     expect(!sandbox.dispatched, "only the automatic update notifies SwiftRip", result)
 
     // The same versions built again, from a new checkout.
@@ -799,37 +775,42 @@ try test("a prepared folder that disagrees with itself is not published") { sand
         try git("push", "--quiet", "origin", "main", in: sandbox.work)
     }
     try expectRefused("a folder without its sources") {
-        try FileManager.default.removeItem(at: folder.appending(path: "sources.json"))
+        try FileManager.default.removeItem(at: folder.appending(path: "Manifest/sources.json"))
     }
 }
 
-for mismatched in ["HandBrake", "libdvdcss"] {
-    try test("preparing stops when the \(mismatched) tag differs from the supplied commit") { sandbox in
+for problem in ["mismatched", "missing", "unreachable"] { for tool in ["HandBrake", "libdvdcss"] {
+    try test("preparing stops at a \(problem) \(tool) source tag") { sandbox in
         // The real script, with the build replaced and the sandbox as every source.
         try FileManager.default.removeItem(at: sandbox.work.appending(path: "Scripts/prepare-tool-update.zsh"))
         try FileManager.default.copyItem(
             at: repositoryRoot.appending(path: "Scripts/prepare-tool-update.zsh"),
             to: sandbox.work.appending(path: "Scripts/prepare-tool-update.zsh"))
         try write("#!/bin/zsh\ntouch \"${0:A:h}/built\"\nexit 1", to: sandbox.work.appending(path: "Scripts/build-swiftrip-tools.zsh"), executable: true)
-        for tag in ["99.0.0", "swiftrip-handbrake-99.0.0", "swiftrip-libdvdcss-9.9.9"] {
+        // A failed lookup is tried again after a wait, which this skips.
+        try write("#!/bin/zsh", to: sandbox.fake.appending(path: "sleep"), executable: true)
+        for (name, tag) in [("HandBrake", "swiftrip-handbrake-99.0.0"), ("libdvdcss", "swiftrip-libdvdcss-9.9.9")]
+        where problem != "missing" || name != tool {
             try git("tag", tag, "main", in: sandbox.origin)
         }
         let head = try sandbox.head()
-        let result = try run(
-            ["Scripts/prepare-tool-update.zsh", "--handbrake-version", "99.0.0", "--libdvdcss-version", "9.9.9"],
-            in: sandbox.work,
-            environment: [
-                "SWIFTRIP_HANDBRAKE_UPSTREAM_REPOSITORY_URL": sandbox.origin.path,
-                "SWIFTRIP_HANDBRAKE_REPOSITORY_URL": sandbox.origin.path,
-                "SWIFTRIP_LIBDVDCSS_REPOSITORY_URL": sandbox.origin.path,
-                "SWIFTRIP_HANDBRAKE_SWIFTRIP_COMMIT": mismatched == "HandBrake" ? handbrakeCommit : head,
-                "SWIFTRIP_LIBDVDCSS_SWIFTRIP_COMMIT": mismatched == "libdvdcss" ? libdvdcssCommit : head,
-            ]
-        )
-        expect(result.status != 0 && result.output.contains("\(mismatched) source tag does not match"), "preparing fails", result)
+        func value(_ name: String, _ usual: String, _ wrong: String, when: String) -> String { name == tool && problem == when ? wrong : usual }
+        let nowhere = sandbox.root.appending(path: "nowhere").path
+        let result = try run(["Scripts/prepare-tool-update.zsh"], in: sandbox.work, environment: sandbox.fakes.merging([
+            "SWIFTRIP_HANDBRAKE_REPOSITORY_URL": value("HandBrake", sandbox.origin.path, nowhere, when: "unreachable"),
+            "SWIFTRIP_LIBDVDCSS_REPOSITORY_URL": value("libdvdcss", sandbox.origin.path, nowhere, when: "unreachable"),
+            "SWIFTRIP_TOOLS_SOURCES": try sandbox.sources(handbrake: value("HandBrake", head, handbrakeCommit, when: "mismatched"),
+                                                          libdvdcss: value("libdvdcss", head, libdvdcssCommit, when: "mismatched")).path,
+        ]) { _, new in new })
+        let reports = ["mismatched": "does not match the pinned commit", "missing": "\(tool) source tag does not exist",
+                       "unreachable": "Could not look up the \(tool) source tag"]
+        for (cause, report) in reports {
+            expect(result.output.contains(report) == (cause == problem), "a \(problem) tag is reported as \(problem) only", result)
+        }
+        expect(result.status != 0, "preparing fails", result)
         expect(!FileManager.default.fileExists(atPath: sandbox.work.appending(path: "Scripts/built").path), "nothing is built", result)
     }
-}
+} }
 
 try test("source tags reach repositories that lack the newer history") { sandbox in
     let patch = "contrib/libdvdread/A03-macOS-hardened-runtime-dlopen.patch"
@@ -858,7 +839,7 @@ try test("source tags reach repositories that lack the newer history") { sandbox
     let result = try run(
         [repositoryRoot.appending(path: "Scripts/sync-upstream-sources.zsh").path,
          "--handbrake-version", "99.0.0", "--libdvdcss-version", "99.0.0",
-         "--output-file", sandbox.root.appending(path: "source.env").path],
+         "--output-file", sandbox.root.appending(path: "made.json").path],
         in: sandbox.root,
         environment: [
             "SWIFTRIP_AUTOMATION_TOKEN": "fake",
@@ -877,6 +858,9 @@ try test("source tags reach repositories that lack the newer history") { sandbox
     expect(patched == define + #""@executable_path/../Frameworks/libdvdcss.2.dylib""#, "the patch is applied", result)
     let libdvdcss = try git("rev-parse", "swiftrip-libdvdcss-99.0.0", in: sandbox.root.appending(path: "SwiftRip-libdvdcss.git"))
     expect(libdvdcss == upstreamCommits["libdvdcss"], "libdvdcss is the unchanged upstream release", result)
+    let made = try String(contentsOf: sandbox.root.appending(path: "made.json"), encoding: .utf8)
+    let patchedCommit = try git("rev-parse", "swiftrip-handbrake-99.0.0", in: handbrake)
+    expect(made.contains(patchedCommit) && made.contains(libdvdcss), "both commits are written down", result)
 }
 
 print("Publisher tests passed.")

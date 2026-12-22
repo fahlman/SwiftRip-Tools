@@ -28,10 +28,9 @@ done
 
 assert_supported_tools_arch "$TOOLS_ARCH"
 
-# The package is named for the versions the build scripts used: the pinned ones, or the
-# same overrides. The manifest names the package that is already published.
-HANDBRAKE_VERSION="${SWIFTRIP_HANDBRAKE_VERSION:-$(read_assignment "$SCRIPT_DIR/build-handbrakecli.zsh" HANDBRAKE_VERSION)}"
-LIBDVDCSS_VERSION="${SWIFTRIP_LIBDVDCSS_VERSION:-$(read_assignment "$SCRIPT_DIR/build-libdvdcss.zsh" LIBDVDCSS_VERSION)}"
+# The package is named for the sources that were built. The manifest names the package
+# that is already published.
+read_sources "$SOURCES_FILE"
 PACKAGE_VERSION="$(swiftrip_tools_package_version "$HANDBRAKE_VERSION" "$LIBDVDCSS_VERSION")"
 ARTIFACT_NAME="$(swiftrip_tools_artifact_name "$PACKAGE_VERSION")"
 PACKAGE_PATH="$PACKAGE_DIR/$ARTIFACT_NAME"

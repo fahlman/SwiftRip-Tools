@@ -4,9 +4,6 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 COMMON_SCRIPT="$SCRIPT_DIR/lib/common.zsh"
-HANDBRAKE_SCRIPT="$SCRIPT_DIR/build-handbrakecli.zsh"
-LIBDVDCSS_SCRIPT="$SCRIPT_DIR/build-libdvdcss.zsh"
-TOOLS_REPOSITORY="${SWIFTRIP_TOOLS_REPOSITORY:-fahlman/SwiftRip-Tools}"
 TARGET_BRANCH="${SWIFTRIP_TOOLS_BRANCH:-main}"
 PREPARED_DIR="$ROOT_DIR/PreparedToolUpdate"
 CHECK_ONLY=false
@@ -63,76 +60,21 @@ require_command git
 require_command gh
 require_command python3
 
-SOURCES_FILE="$PREPARED_DIR/sources.json"
 PREPARED_MANIFEST="$PREPARED_DIR/Manifest/swiftrip-tools.json"
 if [[ "$CHECK_ONLY" == false ]]; then
-    require_file "$SOURCES_FILE" "prepared sources; run prepare-tool-update.zsh first"
+    require_file "$PREPARED_DIR/tools-revision.txt" "prepared folder; run prepare-tool-update.zsh first"
     require_file "$PREPARED_MANIFEST" "prepared manifest"
-    PREPARED_REVISION="$(json_value "$SOURCES_FILE" toolsRevision)"
-    HANDBRAKE_VERSION="$(json_value "$SOURCES_FILE" handbrake.version)"
-    HANDBRAKE_TAG="$(json_value "$SOURCES_FILE" handbrake.tag)"
-    HANDBRAKE_COMMIT="$(json_value "$SOURCES_FILE" handbrake.commit)"
-    LIBDVDCSS_VERSION="$(json_value "$SOURCES_FILE" libdvdcss.version)"
-    LIBDVDCSS_TAG="$(json_value "$SOURCES_FILE" libdvdcss.tag)"
-    LIBDVDCSS_COMMIT="$(json_value "$SOURCES_FILE" libdvdcss.commit)"
+    PREPARED_REVISION="$(<"$PREPARED_DIR/tools-revision.txt")"
+    read_sources "$PREPARED_DIR/Manifest/sources.json"
 fi
-require_value "HandBrake version" "$HANDBRAKE_VERSION"
-require_value "libdvdcss version" "$LIBDVDCSS_VERSION"
+require_version HandBrake "$HANDBRAKE_VERSION"
+require_version libdvdcss "$LIBDVDCSS_VERSION"
 
 PACKAGE_VERSION="$(swiftrip_tools_package_version "$HANDBRAKE_VERSION" "$LIBDVDCSS_VERSION")"
 ARTIFACT_NAME="$(swiftrip_tools_artifact_name "$PACKAGE_VERSION")"
 RELEASE_TAG="$PACKAGE_VERSION"
 PACKAGE_PATH="$PREPARED_DIR/Packages/$ARTIFACT_NAME"
 RELEASE_NOTES_PATH="$PREPARED_DIR/ReleaseNotes/${PACKAGE_VERSION}.md"
-
-update_assignment() {
-    local file_path="$1"
-    local variable_name="$2"
-    local value="$3"
-
-    /usr/bin/python3 - "$file_path" "$variable_name" "$value" <<'PY'
-from pathlib import Path
-import re
-import sys
-
-path = Path(sys.argv[1])
-name = sys.argv[2]
-value = sys.argv[3]
-text = path.read_text(encoding="utf-8")
-pattern = re.compile(rf'^{re.escape(name)}="[^"]*"$', re.MULTILINE)
-replacement = f'{name}="{value}"'
-text, count = pattern.subn(replacement, text, count=1)
-if count != 1:
-    raise SystemExit(f"Could not update {name} in {path}; matches={count}")
-path.write_text(text, encoding="utf-8")
-PY
-}
-
-replace_text() {
-    local file_path="$1"
-    shift
-
-    /usr/bin/python3 - "$file_path" "$@" <<'PY'
-from pathlib import Path
-import re
-import sys
-
-path = Path(sys.argv[1])
-arguments = sys.argv[2:]
-if len(arguments) % 2:
-    raise SystemExit("replace_text requires old/new pairs")
-
-# Only current statements change. "Earlier Releases" records what was already
-# published.
-current, heading, history = path.read_text(encoding="utf-8").partition("\n## Earlier Releases\n")
-# One pass, longest match first: a new version can begin with the old one, so text
-# that was already replaced must not be matched again.
-replacements = dict(zip(arguments[::2], arguments[1::2]))
-pattern = "|".join(re.escape(old) for old in sorted(replacements, key=len, reverse=True))
-current = re.sub(pattern, lambda match: replacements[match.group()], current)
-path.write_text(current + heading + history, encoding="utf-8")
-PY
-}
 
 # Set once this run has created its draft. Everything after that acts on this ID,
 # because several releases can carry the same tag name.
@@ -291,33 +233,8 @@ echo "Repository: $TOOLS_REPOSITORY"
 echo "Release:    $RELEASE_TAG"
 echo "Package:    $PACKAGE_PATH"
 
-OLD_HANDBRAKE_VERSION="$(read_assignment "$HANDBRAKE_SCRIPT" HANDBRAKE_VERSION)"
-OLD_HANDBRAKE_COMMIT="$(read_assignment "$HANDBRAKE_SCRIPT" HANDBRAKE_SWIFTRIP_COMMIT)"
-OLD_LIBDVDCSS_VERSION="$(read_assignment "$LIBDVDCSS_SCRIPT" LIBDVDCSS_VERSION)"
-OLD_LIBDVDCSS_COMMIT="$(read_assignment "$LIBDVDCSS_SCRIPT" LIBDVDCSS_SWIFTRIP_COMMIT)"
-# The documentation names the package the repository pins now, whatever
-# minimum macOS it was built for.
-OLD_PACKAGE_VERSION="$(json_value "$ROOT_DIR/Manifest/swiftrip-tools.json" version)"
-
-echo "Updating SwiftRip-Tools manifests and provenance..."
-/bin/cp "$PREPARED_MANIFEST" "$ROOT_DIR/Manifest/swiftrip-tools.json"
-update_assignment "$HANDBRAKE_SCRIPT" "HANDBRAKE_VERSION" "$HANDBRAKE_VERSION"
-update_assignment "$HANDBRAKE_SCRIPT" "HANDBRAKE_SWIFTRIP_TAG" "$HANDBRAKE_TAG"
-update_assignment "$HANDBRAKE_SCRIPT" "HANDBRAKE_SWIFTRIP_COMMIT" "$HANDBRAKE_COMMIT"
-update_assignment "$LIBDVDCSS_SCRIPT" "LIBDVDCSS_VERSION" "$LIBDVDCSS_VERSION"
-update_assignment "$LIBDVDCSS_SCRIPT" "LIBDVDCSS_SWIFTRIP_TAG" "$LIBDVDCSS_TAG"
-update_assignment "$LIBDVDCSS_SCRIPT" "LIBDVDCSS_SWIFTRIP_COMMIT" "$LIBDVDCSS_COMMIT"
-
-for documentation_path in README.md SOURCE_OFFER.md THIRD_PARTY_NOTICES.md; do
-    replace_text "$ROOT_DIR/$documentation_path" \
-        "$OLD_PACKAGE_VERSION" "$PACKAGE_VERSION" \
-        "swiftrip-handbrake-$OLD_HANDBRAKE_VERSION" "$HANDBRAKE_TAG" \
-        "swiftrip-libdvdcss-$OLD_LIBDVDCSS_VERSION" "$LIBDVDCSS_TAG" \
-        "$OLD_HANDBRAKE_COMMIT" "$HANDBRAKE_COMMIT" \
-        "$OLD_LIBDVDCSS_COMMIT" "$LIBDVDCSS_COMMIT" \
-        "$OLD_HANDBRAKE_VERSION" "$HANDBRAKE_VERSION" \
-        "$OLD_LIBDVDCSS_VERSION" "$LIBDVDCSS_VERSION"
-done
+echo "Updating this repository's manifests..."
+/bin/cp "$PREPARED_MANIFEST" "$PREPARED_DIR/Manifest/sources.json" "$ROOT_DIR/Manifest/"
 
 echo "Checking generated metadata before publishing..."
 git -C "$ROOT_DIR" diff --check
@@ -326,13 +243,7 @@ git -C "$ROOT_DIR" diff --check
 # The branch takes the new pins only after the release is verified, so it never
 # names a package that cannot be downloaded.
 echo "Committing updated SwiftRip-Tools pins..."
-git -C "$ROOT_DIR" add \
-    Manifest/swiftrip-tools.json \
-    Scripts/build-handbrakecli.zsh \
-    Scripts/build-libdvdcss.zsh \
-    README.md \
-    SOURCE_OFFER.md \
-    THIRD_PARTY_NOTICES.md
+git -C "$ROOT_DIR" add Manifest/swiftrip-tools.json Manifest/sources.json
 if git -C "$ROOT_DIR" diff --cached --quiet; then
     echo "SwiftRip-Tools pins are already committed."
 else

@@ -1,0 +1,10 @@
+{
+  "handbrake": {
+    "version": "1.11.2",
+    "commit": "e1ac9de2cf1aa24c2b8a651b13735c21335a1229"
+  },
+  "libdvdcss": {
+    "version": "1.6.0",
+    "commit": "9de0528e142d6dd31c4d198130d4a48ff3397d2b"
+  }
+}

@@ -3,6 +3,9 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
+# shellcheck source=/dev/null
+source "$ROOT_DIR/Scripts/lib/common.zsh"
+
 # Compares with an empty tree, so it reads every tracked file. A plain diff is empty
 # on a clean checkout, which is what CI has.
 echo "Checking whitespace..."
@@ -33,20 +36,21 @@ done < <(
     git -C "$ROOT_DIR" ls-files 'Manifest/*.json'
 )
 
-echo "Checking manifest release host..."
-while IFS= read -r manifest_path; do
-    manifest_url="$(/usr/bin/plutil -extract url raw -o - "$ROOT_DIR/$manifest_path")"
-    case "$manifest_url" in
-        https://github.com/fahlman/SwiftRip-Tools/releases/download/*)
-            ;;
-        *)
-            echo "ERROR: Manifest URL must point at fahlman/SwiftRip-Tools release assets:"
-            echo "$manifest_path: $manifest_url"
-            exit 1
-            ;;
-    esac
-done < <(
-    git -C "$ROOT_DIR" ls-files 'Manifest/*.json'
-)
+echo "Checking the package manifest..."
+MANIFEST_URL="$(json_value "$ROOT_DIR/Manifest/swiftrip-tools.json" url)"
+if [[ "$MANIFEST_URL" != "https://github.com/$TOOLS_REPOSITORY/releases/download/"* ]]; then
+    echo "ERROR: The manifest URL must point at $TOOLS_REPOSITORY release assets:"
+    echo "$MANIFEST_URL"
+    exit 1
+fi
+
+# A package from before the macOS 27 minimum has no -macos- part in its version.
+read_sources "$PINNED_SOURCES_FILE"
+MANIFEST_VERSION="$(json_value "$ROOT_DIR/Manifest/swiftrip-tools.json" version)"
+PINNED_VERSION="handbrake-$HANDBRAKE_VERSION-libdvdcss-$LIBDVDCSS_VERSION"
+if [[ "$MANIFEST_VERSION" != "$PINNED_VERSION" && "$MANIFEST_VERSION" != "$PINNED_VERSION-macos-"* ]]; then
+    echo "ERROR: The manifest names package $MANIFEST_VERSION, but the source pins are $PINNED_VERSION."
+    exit 1
+fi
 
 echo "SwiftRip-Tools repository validation passed."

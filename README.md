@@ -12,17 +12,10 @@ SwiftRip.app should consume finished artifacts from this workspace rather than r
 
 ## Current package
 
-The current package set is published from:
+Two files record what is current, and nothing else repeats them:
 
-```text
-https://github.com/fahlman/SwiftRip-Tools/releases/tag/handbrake-1.11.2-libdvdcss-1.6.0
-```
-
-It contains:
-
-- HandBrakeCLI 1.11.2
-- libdvdcss 1.6.0
-- Apple silicon package tarballs pinned by SHA-256 in `Manifest/`
+- `Manifest/swiftrip-tools.json` names the published package, its download address, and its SHA-256.
+- `Manifest/sources.json` gives the version of HandBrake and of libdvdcss, and the exact commit each is built from.
 
 ## Contributor bootstrap
 
@@ -47,13 +40,9 @@ Scripts/bootstrap-tools.zsh --force
 
 ## HandBrake fork
 
-SwiftRip builds HandBrakeCLI from this pinned fork tag:
+SwiftRip builds HandBrakeCLI from the tag `swiftrip-handbrake-<version>` in [SwiftRip-HandBrake](https://github.com/fahlman/SwiftRip-HandBrake).
 
-```text
-https://github.com/fahlman/SwiftRip-HandBrake/tree/swiftrip-handbrake-1.11.2
-```
-
-That tag starts from upstream HandBrake 1.11.2 and contains SwiftRip's app-specific `libdvdread` patch. The patch makes HandBrake load `libdvdcss.2.dylib` from:
+That tag starts from the upstream HandBrake release and contains SwiftRip's app-specific `libdvdread` patch. The patch makes HandBrake load `libdvdcss.2.dylib` from:
 
 ```text
 @executable_path/../Frameworks/libdvdcss.2.dylib
@@ -63,19 +52,9 @@ That matches SwiftRip.app's bundle layout and avoids relying on `/usr/local/lib`
 
 ## libdvdcss source pin
 
-SwiftRip builds libdvdcss from this pinned source tag:
+SwiftRip builds libdvdcss from the tag `swiftrip-libdvdcss-<version>` in [SwiftRip-libdvdcss](https://github.com/fahlman/SwiftRip-libdvdcss). That tag points at VideoLAN's own commit for the release, unchanged.
 
-```text
-https://github.com/fahlman/SwiftRip-libdvdcss/tree/swiftrip-libdvdcss-1.6.0
-```
-
-That tag points at VideoLAN's upstream libdvdcss 1.6.0 commit:
-
-```text
-9de0528e142d6dd31c4d198130d4a48ff3397d2b
-```
-
-The build script verifies that exact commit before building `libdvdcss.2.dylib`.
+Before building either tool, its build script checks that the source is at the exact commit in `Manifest/sources.json`.
 
 ## Verification
 
@@ -117,7 +96,7 @@ Package and release names follow `handbrake-<version>-libdvdcss-<version>-macos-
 
 ## Publishing
 
-Every release is published the same way, by hand or by the automatic update. `Scripts/prepare-tool-update.zsh` builds and packages the tools, and writes the package, its manifest, its release notes and its source pins to `PreparedToolUpdate/`. From the same commit, which must be the latest `main`, this publishes that folder with GitHub CLI:
+Every release is published the same way, by hand or by the automatic update. `Scripts/prepare-tool-update.zsh` builds and packages the tools, and writes the package, its manifest, its source pins and its release notes to `PreparedToolUpdate/`. From the same commit, which must be the latest `main`, this publishes that folder with GitHub CLI:
 
 ```sh
 Scripts/publish-swiftrip-tools.zsh

@@ -124,9 +124,9 @@ command here asks for every check on every commit.
   native rebuild cannot validate a changed download.
 - **Patch-helper changes:** check the helper on a disposable patch fixture. Source
   sync applies it, and both build routes consume an already patched fork.
-- **Source pins:** Prepare passes resolved tag commits as overrides, so a wrong
-  default commit in a build script can still pass it. Check the pins in the
-  scripts and manifests themselves.
+- **Source pins:** `Manifest/sources.json` is the only place they are written. For a
+  version pinned there, Prepare stops unless its tag names the pinned commit, and
+  the fast check compares the versions with the package manifest.
 - **Reusing a result** needs the same commit, the same source pins, settings and
   dependencies, and the result must be a pass. An inconclusive or partial
   attempt does not count as one, and a later stage (a release, say) can need
@@ -141,10 +141,10 @@ command here asks for every check on every commit.
 
 ## Modules
 
-- `Scripts/` owns the build and packaging workflow; `Manifest/` owns package
-  URLs and checksums. `Source/`, `Build/`, `Artifacts/`, `Packages/`, and
-  `PreparedToolUpdate/` contain source workspaces or generated outputs; do not
-  treat generated binaries as source changes.
+- `Scripts/` owns the build and packaging workflow; `Manifest/` owns the package
+  URL and checksum, and the source pins. `Source/`, `Build/`, `Artifacts/`,
+  `Packages/`, and `PreparedToolUpdate/` contain source workspaces or generated
+  outputs; do not treat generated binaries as source changes.
 - `Scripts/lib/common.zsh` holds what the other scripts share. Scripts may use
   it and call one another; it depends on none of them.
 - Packages used: none. The upstream sources are the pinned tags of the
@@ -213,8 +213,8 @@ This records locations and does not grant authority to install anything:
 ## Project rules
 
 - Preserve exact upstream/fork revision checks and the app-relative libdvdcss
-  loader patch. Verify the pins in the current scripts and manifests rather than
-  treating a README version as proof of the revision being built.
+  loader patch. The pins are in `Manifest/sources.json`; documents point to it and
+  don't repeat them.
 - Keep packages checksum-pinned. Updates must keep the consumer manifest,
   published assets, notices, and source offer consistent.
 - Follow `SECURITY.md` for private vulnerability reporting. Preserve the exact
