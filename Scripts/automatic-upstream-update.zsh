@@ -264,7 +264,8 @@ SWIFTRIP_AUTOMATION_TOKEN="$AUTOMATION_TOKEN" \
 # version/tag values. Keep the generated metadata private to this job.
 source "$SOURCE_METADATA"
 
-SWIFTRIP_AUTOMATION_TOKEN="$AUTOMATION_TOKEN" \
+# Preparing is given only the settings it uses.
+env -u GH_TOKEN -u GITHUB_TOKEN -u SWIFTRIP_AUTOMATION_TOKEN \
     SWIFTRIP_HANDBRAKE_VERSION="$HANDBRAKE_VERSION" \
     SWIFTRIP_HANDBRAKE_REPOSITORY_URL="https://github.com/fahlman/SwiftRip-HandBrake.git" \
     SWIFTRIP_HANDBRAKE_SWIFTRIP_TAG="$handbrake_tag" \
