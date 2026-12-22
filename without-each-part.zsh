@@ -23,4 +23,7 @@ without 'the right name for a result' PublishTests 'the release, branch and noti
 without 'comparing the files themselves' PublishTests 'only the branch'"'"'s latest commit is ever published' $S/Checkout.swift 's/try withNewIndex\(holding: "HEAD"\) \{ try \$0\.capture(.*) \}$/try capture\1/'
 without 'moving the checkout only from where it started' PublishTests 'a commit that takes the pins with something else is not published' $S/Publish.swift 's/"update-ref", "HEAD", revision, start/"update-ref", "HEAD", revision/'
 without 'new files when preparing' PublishTests 'a prepared folder that disagrees with itself is not published' $S/Prepare.swift 's/uncommittedChanges\(\)\.isEmpty/capture("git", ["diff", "HEAD"]).isEmpty/'
+sources='a build uses only the pinned source, and leaves any other copy alone'
+without 'stopping at a source copy that is already there' PrepareTests $sources $S/Build.swift 's/guard !isPresent\(source\) else/guard !isPresent(source) || true else/'
+without 'removing its own source copy' PrepareTests $sources $S/Build.swift '/defer \{ try\? FileManager.default.removeItem\(at: source\) \}/d'
 git checkout -q -- Scripts .github; echo "problems: $bad"; exit $(( bad > 0 ))
