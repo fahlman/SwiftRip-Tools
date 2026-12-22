@@ -477,6 +477,62 @@ try test("another published release for the tag is not mistaken for this one") {
     expect(result.output.contains("This run created release ID 101"), "this run's release is identified", result)
 }
 
+try test("preparing never replaces a folder it did not make") { sandbox in
+    // The real script, with the build replaced and the sandbox as every source.
+    try FileManager.default.removeItem(at: sandbox.work.appending(path: "Scripts/prepare-tool-update.zsh"))
+    try FileManager.default.copyItem(
+        at: repositoryRoot.appending(path: "Scripts/prepare-tool-update.zsh"),
+        to: sandbox.work.appending(path: "Scripts/prepare-tool-update.zsh"))
+    try write("#!/bin/zsh\necho stand-in build\nexit 1", to: sandbox.work.appending(path: "Scripts/build-swiftrip-tools.zsh"), executable: true)
+    for tag in ["99.0.0", "swiftrip-handbrake-99.0.0", "swiftrip-libdvdcss-9.9.9"] {
+        try git("tag", tag, "main", in: sandbox.origin)
+    }
+    func prepare(into folder: String, environment: [String: String] = [:]) throws -> Result {
+        try run(
+            ["Scripts/prepare-tool-update.zsh", "--handbrake-version", "99.0.0", "--libdvdcss-version", "9.9.9",
+             "--output-dir", folder],
+            in: sandbox.work,
+            environment: [
+                "SWIFTRIP_HANDBRAKE_UPSTREAM_REPOSITORY_URL": sandbox.origin.path,
+                "SWIFTRIP_HANDBRAKE_REPOSITORY_URL": sandbox.origin.path,
+                "SWIFTRIP_LIBDVDCSS_REPOSITORY_URL": sandbox.origin.path,
+            ].merging(environment) { _, new in new }
+        )
+    }
+
+    let document = sandbox.root.appending(path: "Documents/letter.txt")
+    try write("letter", to: document)
+    let refused = try prepare(into: document.deletingLastPathComponent().path)
+    expect(FileManager.default.fileExists(atPath: document.path), "the folder is untouched", refused)
+    expect(refused.status != 0 && refused.output.contains("already exists"), "preparing stops", refused)
+
+    // A folder that appears while the tags are looked up is somebody else's too.
+    let late = sandbox.root.appending(path: "Late/letter.txt")
+    let tools = sandbox.root.appending(path: "tools")
+    try write("""
+        #!/bin/zsh
+        mkdir -p "${LATE_FILE:h}" && print -r -- letter > "$LATE_FILE"
+        exec /usr/bin/git "$@"
+        """, to: tools.appending(path: "git"), executable: true)
+    let interrupted = try prepare(into: late.deletingLastPathComponent().path, environment: [
+        "PATH": tools.path + ":" + (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"),
+        "LATE_FILE": late.path,
+    ])
+    expect((try? String(contentsOf: late, encoding: .utf8)) == "letter\n", "the late folder is untouched", interrupted)
+    expect(interrupted.status != 0 && interrupted.output.contains("could not be made"), "preparing stops at the late folder", interrupted)
+    expect(!interrupted.output.contains("stand-in build"), "nothing is built", interrupted)
+
+    let fresh = try prepare(into: sandbox.root.appending(path: "New/Output").path)
+    expect(fresh.output.contains("stand-in build"), "preparing makes a new folder and its parent", fresh)
+
+    // Its own folder is replaced, as each run always has.
+    let earlier = sandbox.work.appending(path: "PreparedToolUpdate/earlier.txt")
+    try write("earlier", to: earlier)
+    let replaced = try prepare(into: "PreparedToolUpdate")
+    expect(replaced.output.contains("stand-in build"), "preparing reaches the build", replaced)
+    expect(!FileManager.default.fileExists(atPath: earlier.path), "the earlier output is gone", replaced)
+}
+
 try test("a failed lookup is not treated as absence") { sandbox in
     try sandbox.set("fail-lookup")
     let head = try sandbox.head()
