@@ -42,10 +42,18 @@ echo "Arch:      $TOOLS_ARCH"
 if [[ "$FORCE_BUILD" -eq 0 ]]; then
     echo ""
     echo "Fetching SwiftRip-Tools artifacts..."
-    if SWIFTRIP_TOOLS_ARCH="$TOOLS_ARCH" "$SCRIPTS_DIR/fetch-swiftrip-tools.zsh"; then
+    fetch_status=0
+    SWIFTRIP_TOOLS_ARCH="$TOOLS_ARCH" "$SCRIPTS_DIR/fetch-swiftrip-tools.zsh" || fetch_status=$?
+    if (( fetch_status == 0 )); then
         echo ""
         echo "Fetched SwiftRip-Tools artifacts are ready."
         exit 0
+    fi
+    if (( fetch_status != PACKAGE_UNAVAILABLE_STATUS )); then
+        echo "" >&2
+        echo "ERROR: The pinned package could not be restored. Existing artifacts are unchanged." >&2
+        echo "To build from source instead, run: $0 --force" >&2
+        exit "$fetch_status"
     fi
 
     echo ""

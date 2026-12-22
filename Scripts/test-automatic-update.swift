@@ -488,11 +488,15 @@ try test("a branch push whose response is lost is recognized") { sandbox in
     expect(tagged == head, "the branch holds the tagged commit", result)
 }
 
-try test("restoring the tools never reuses a broken download or old artifacts") { sandbox in
-    try write("#!/bin/zsh", to: sandbox.work.appending(path: "Scripts/verify-swiftrip-tools.zsh"), executable: true)
-    try write("#!/bin/zsh\nexit 1", to: sandbox.work.appending(path: "Scripts/build-swiftrip-tools.zsh"), executable: true)
+try test("restoring the tools never loses or replaces them with the wrong ones") { sandbox in
+    // A build that would succeed, and leaves a mark.
+    let built = sandbox.root.appending(path: "built")
+    try write("#!/bin/zsh\ntouch '\(built.path)'", to: sandbox.work.appending(path: "Scripts/build-swiftrip-tools.zsh"), executable: true)
+    let verifier = sandbox.work.appending(path: "Scripts/verify-swiftrip-tools.zsh")
+    try write("#!/bin/zsh", to: verifier, executable: true)
     // Artifacts of an older package, which verify.
-    let tool = sandbox.work.appending(path: "Artifacts/macos-arm64/HandBrakeCLI")
+    let artifacts = sandbox.work.appending(path: "Artifacts")
+    let tool = artifacts.appending(path: "macos-arm64/HandBrakeCLI")
     try write("old", to: tool)
 
     let pinned = sandbox.root.appending(path: "pinned.tar.gz")
@@ -502,23 +506,32 @@ try test("restoring the tools never reuses a broken download or old artifacts") 
     let sha = try run(["shasum", "-a", "256", pinned.path], in: sandbox.root).output.prefix(64)
     try write(#"{"version":"new","artifactName":"fake.tar.gz","url":"https://example.invalid/fake.tar.gz","sha256":"\#(sha)"}"#,
               to: sandbox.work.appending(path: "Manifest/swiftrip-tools.json"))
+    let package = sandbox.work.appending(path: "Packages/fake.tar.gz")
 
-    // The connection drops partway through the first download.
-    let download = "#!/bin/zsh\nwhile [[ $1 != -o ]]; do shift; done\n"
-    let curl = sandbox.fake.appending(path: "curl")
-    func bootstrap() throws -> Result {
-        try run(["Scripts/bootstrap-tools.zsh"], in: sandbox.work, environment: [
+    /// Runs bootstrap with a download that ends as `download` says, and checks which
+    /// tools are left and whether it built any.
+    func bootstrap(_ message: String, download: String = "exit 1", succeeds: Bool, leaves contents: String, builds: Bool = false) throws {
+        try write("#!/bin/zsh\nwhile [[ $1 != -o ]]; do shift; done\n\(download)", to: sandbox.fake.appending(path: "curl"), executable: true)
+        try? FileManager.default.removeItem(at: built)
+        let result = try run(["Scripts/bootstrap-tools.zsh"], in: sandbox.work, environment: [
             "PATH": sandbox.fake.path + ":" + (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"),
             "FAKE_GH": sandbox.fake.path,
         ])
+        expect((result.status == 0) == succeeds, message, result)
+        expect(FileManager.default.fileExists(atPath: built.path) == builds, "\(message): \(builds ? "it builds" : "nothing is built")", result)
+        expect(try String(contentsOf: tool, encoding: .utf8) == contents + "\n", "\(message): the \(contents) tools are there", result)
+        expect(try FileManager.default.contentsOfDirectory(atPath: artifacts.path) == ["macos-arm64"], "\(message): nothing else is left", result)
     }
-    try write(download + "head -c 20 '\(pinned.path)' > \"$2\"\nexit 18", to: curl, executable: true)
-    let dropped = try bootstrap()
-    expect(dropped.status != 0, "a dropped download fails", dropped)
-    try write(download + "cp '\(pinned.path)' \"$2\"", to: curl, executable: true)
-    let restored = try bootstrap()
-    let contents = try String(contentsOf: tool, encoding: .utf8)
-    expect(restored.status == 0 && contents == "new\n", "the next run restores the pinned package", restored)
+    try bootstrap("a dropped download is unavailable", download: "head -c 20 '\(pinned.path)' > \"$2\"\nexit 18",
+                  succeeds: true, leaves: "old", builds: true)
+    try bootstrap("a wrong download stops", download: "print wrong > \"$2\"", succeeds: false, leaves: "old")
+    try write("#!/bin/zsh\nexit 1", to: verifier, executable: true)
+    try bootstrap("a package that fails verification stops", download: "cp '\(pinned.path)' \"$2\"", succeeds: false, leaves: "old")
+    try write("#!/bin/zsh", to: verifier, executable: true)
+    try bootstrap("the pinned package is restored", succeeds: true, leaves: "new")
+    try write("suspect", to: package)
+    try bootstrap("a wrong local package stops", succeeds: false, leaves: "new")
+    expect(try String(contentsOf: package, encoding: .utf8) == "suspect\n", "the wrong local package is kept", Result(status: 0, output: ""))
 }
 
 try test("an existing release tag is never reused") { sandbox in
