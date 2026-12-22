@@ -180,12 +180,17 @@ release_matches() {
     [[ "$found" == "$expected" ]]
 }
 
-# Prints the commit a remote ref names, or nothing if it does not exist.
+# Prints the commit a remote ref names, or nothing if it does not exist. Git also lists
+# longer refs that end in the same name, so only the exact one counts.
 remote_commit() {
-    local listing
+    local listing line
 
     listing="$(git -C "$ROOT_DIR" ls-remote origin "$1")" || return 1
-    print -r -- "${listing%%[[:space:]]*}"
+    for line in "${(f)listing}"; do
+        if [[ "${line#*$'\t'}" == "$1" ]]; then
+            print -r -- "${line%%$'\t'*}"
+        fi
+    done
 }
 
 # Releases and tags are never deleted or moved here. Report what exists so it
@@ -269,10 +274,24 @@ require_latest_branch() {
     fi
 }
 
-if [[ -n "$(git -C "$ROOT_DIR" status --porcelain --untracked-files=no)" ]]; then
-    echo "ERROR: This checkout has changes that are not committed. Nothing was published." >&2
-    exit 1
-fi
+# Preparing takes long enough for someone to change this checkout meanwhile.
+require_unchanged_checkout() {
+    local revision changes
+
+    if ! revision="$(git -C "$ROOT_DIR" rev-parse HEAD)" \
+        || ! changes="$(git -C "$ROOT_DIR" status --porcelain --untracked-files=all)"; then
+        echo "ERROR: Could not read the state of this checkout. Nothing was published." >&2
+        exit 1
+    fi
+    if [[ "$revision" != "$START_REVISION" || -n "$changes" ]]; then
+        echo "ERROR: This checkout has changes of its own. Nothing was published." >&2
+        echo "It started at $START_REVISION and is at $revision." >&2
+        print -r -- "$changes" >&2
+        exit 1
+    fi
+}
+
+require_unchanged_checkout
 require_latest_branch
 require_unpublished_release
 SOURCE_METADATA="$WORK_DIR/source.env"
@@ -300,6 +319,7 @@ SWIFTRIP_AUTOMATION_TOKEN="$AUTOMATION_TOKEN" \
     --libdvdcss-version "$LIBDVDCSS_VERSION" \
     --output-dir "$OUTPUT_DIR"
 
+require_unchanged_checkout
 echo "Updating SwiftRip-Tools manifests and provenance..."
 /bin/cp "$OUTPUT_DIR/Manifest/swiftrip-tools.json" "$ROOT_DIR/Manifest/swiftrip-tools.json"
 
@@ -334,22 +354,30 @@ typeset -a package_paths
 package_paths=("$OUTPUT_DIR/Packages/"*.tar.gz)
 
 echo "Committing updated SwiftRip-Tools pins..."
-git -C "$ROOT_DIR" add \
-    Manifest/swiftrip-tools.json \
-    Scripts/build-handbrakecli.zsh \
-    Scripts/build-libdvdcss.zsh \
-    README.md \
-    SOURCE_OFFER.md \
+typeset -a pin_paths
+pin_paths=(
+    Manifest/swiftrip-tools.json
+    Scripts/build-handbrakecli.zsh
+    Scripts/build-libdvdcss.zsh
+    README.md
+    SOURCE_OFFER.md
     THIRD_PARTY_NOTICES.md
+)
 
 git -C "$ROOT_DIR" config user.name "SwiftRip upstream automation"
 git -C "$ROOT_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-if git -C "$ROOT_DIR" diff --cached --quiet; then
+if git -C "$ROOT_DIR" diff --quiet HEAD -- "${pin_paths[@]}"; then
     echo "SwiftRip-Tools pins are already committed."
 else
-    git -C "$ROOT_DIR" commit -m "Update HandBrake $HANDBRAKE_VERSION and libdvdcss $LIBDVDCSS_VERSION"
+    git -C "$ROOT_DIR" commit -m "Update HandBrake $HANDBRAKE_VERSION and libdvdcss $LIBDVDCSS_VERSION" -- "${pin_paths[@]}"
 fi
 TOOLS_REVISION="$(git -C "$ROOT_DIR" rev-parse HEAD)"
+# Only the pins may come between the commit the package was built from and this one.
+if [[ "$TOOLS_REVISION" != "$START_REVISION" \
+    && "$(git -C "$ROOT_DIR" rev-parse "$TOOLS_REVISION^@")" != "$START_REVISION" ]]; then
+    echo "ERROR: Another commit was made in this checkout during the update. Nothing was published." >&2
+    exit 1
+fi
 
 # The branch takes the new pins only after the release is verified, so it never
 # names a package that cannot be downloaded.
@@ -413,7 +441,7 @@ fi
 
 # Anything else that reached the branch could change what these pins mean, so it
 # is reconciled by hand. A push whose response was lost has already landed.
-if ! git -C "$ROOT_DIR" push origin "HEAD:$TARGET_BRANCH"; then
+if ! git -C "$ROOT_DIR" push origin "${TOOLS_REVISION}:refs/heads/${TARGET_BRANCH}"; then
     if [[ "$(remote_commit "refs/heads/$TARGET_BRANCH")" != "$TOOLS_REVISION" ]]; then
         stop_publishing "The release is published, but $TARGET_BRANCH did not take its pins."
     fi
