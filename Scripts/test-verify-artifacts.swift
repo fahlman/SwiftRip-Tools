@@ -71,8 +71,10 @@ for (handbrake, libdvdcss, rejected) in [
     }
 }
 
-// A library the build machine has and a user's Mac does not.
-for name in ["/Users/builder/lib/libextra.dylib", "@rpath/libextra.dylib", "/opt/homebrew/lib/libextra.dylib"] {
+// A library the build machine has and a user's Mac does not. Neither a binary's own
+// name nor a path that only starts in a macOS folder makes it one macOS provides.
+for name in ["/Users/builder/lib/libextra.dylib", "@rpath/libextra.dylib", "/opt/homebrew/lib/libextra.dylib",
+             "@rpath/HandBrakeCLI", "/usr/lib/../../Users/builder/lib/libextra.dylib"] {
     try compile("int extra(void) { return 0; }", to: "libextra.dylib", in: root, slices: arm,
                 options: ["-dynamiclib", "-install_name", name])
     let link = ["-Wl,-needed_library,\(root.appending(path: "libextra.dylib").path)"]
