@@ -41,6 +41,8 @@ The `swiftrip-libdvdcss-<version>` tag points at VideoLAN's own commit for that 
 
 ## Rebuilding
 
+A build needs Xcode and several other tools. [What a build needs](README.md#what-a-build-needs) in the README says which.
+
 Build and verify Apple Silicon artifacts:
 
 ```sh
@@ -63,6 +65,8 @@ Scripts/publish-swiftrip-tools.zsh
 ## Earlier Releases
 
 The releases below were published before Intel builds were retired. Their packages, Intel and Apple silicon, stay available unchanged. Rebuild a package from the commit listed for its release, not from the release tag. That commit first recorded the package's SHA-256 in `Manifest/`, and its build scripts pin the sources listed. For the Intel package, run `Scripts/bootstrap-tools.zsh --force --arch x86_64` there.
+
+Later releases have `-macos-` in their names. Rebuild each of those from its own release tag, which marks the commit that pins its sources.
 
 - `handbrake-1.11.2-libdvdcss-1.6.0`
   - **Rebuild from:** `75e00ec5bc50c790122712f8e41ee03552718ffc`.
