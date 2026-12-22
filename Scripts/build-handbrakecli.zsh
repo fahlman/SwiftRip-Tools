@@ -63,6 +63,7 @@ require_command git
 mkdir -p "$BUILD_DIR"
 mkdir -p "$ARTIFACTS_DIR"
 
+trap remove_own_source EXIT ZERR
 prepare_pinned_source HandBrake "$HANDBRAKE_SOURCE_DIR" "$HANDBRAKE_REPOSITORY_URL" \
     "$HANDBRAKE_SWIFTRIP_TAG" "$HANDBRAKE_SWIFTRIP_COMMIT"
 

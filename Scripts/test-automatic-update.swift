@@ -436,7 +436,7 @@ try test("a publish whose response is lost is verified and completed") { sandbox
     expect(tagged == head, "the branch takes the tagged commit", result)
 }
 
-try test("a build uses only the pinned source, whatever an earlier copy holds") { sandbox in
+try test("a build uses only the pinned source, and leaves any other copy alone") { sandbox in
     // Stands in for both source repositories, with a build that prints what it was given.
     let fork = sandbox.root.appending(path: "fork")
     let standIn = fork.appending(path: "configure")
@@ -471,29 +471,36 @@ try test("a build uses only the pinned source, whatever an earlier copy holds") 
         // Builds used to keep their copies here, so one may hold someone's work.
         let earlier = sandbox.work.appending(path: "Source/\(name)-99.0.0-swiftrip/meson.build")
         try write("changed by hand", to: earlier)
-        for copy in ["first", "second", "third"] {
+        let source = sandbox.work.appending(path: "Build/\(name.lowercased())/source")
+        for copy in ["first", "second"] {
             let result = try build()
             expect(result.output.contains("stand-in build of the pinned files"), "the \(copy) \(name) build gets the pinned files", result)
             expect(!result.output.contains("changed by hand"), "the \(copy) \(name) build gets nothing else", result)
-            // First, changes that Git does not report: a marked file and an ignored one. The
-            // commit waits a turn, since a script that noticed it would start over and pass.
-            let source = sandbox.work.appending(path: "Build/\(name.lowercased())/source")
-            if copy == "first" {
-                try git("update-index", "--assume-unchanged", "meson.build", in: source)
-                for path in ["meson.build", "download/archive.tar.gz"] {
-                    try write("changed by hand", to: source.appending(path: path))
-                }
-            } else {
-                try write("changed by hand", to: source.appending(path: "contrib/libdvdread/A99-added.patch"))
-                try git("add", "contrib", in: source)
-                try git("commit", "--quiet", "-m", "Added by hand", in: source)
-            }
+            expect(!FileManager.default.fileExists(atPath: source.path), "the \(copy) \(name) build removes its own copy", result)
         }
-        expect(try String(contentsOf: earlier, encoding: .utf8) == "changed by hand\n", "an earlier copy is kept", Result(status: 0, output: ""))
-
         let moved = try build(pinned: handbrakeCommit)
         expect(moved.status != 0 && moved.output.contains("revision mismatch") && !moved.output.contains("stand-in build"),
                "\(name) is not built from another commit", moved)
+
+        // A copy where the build puts its own. Git reports none of these edits.
+        for copy in ["checkout", "linked worktree", "plain folder"] {
+            switch copy {
+            case "checkout": try git("clone", "--quiet", fork.path, source.path, in: sandbox.root)
+            case "linked worktree": try git("worktree", "add", "--quiet", "--detach", source.path, in: fork)
+            default: break
+            }
+            if copy != "plain folder" { try git("update-index", "--assume-unchanged", "meson.build", in: source) }
+            let edited = ["meson.build", "download/archive.tar.gz"].map { source.appending(path: $0) }
+            for file in edited { try write("changed by hand", to: file) }
+            let result = try build()
+            expect(result.status != 0 && result.output.contains("is already there") && !result.output.contains("stand-in build"),
+                   "\(name) is not built over an edited \(copy)", result)
+            for file in edited {
+                expect(try String(contentsOf: file, encoding: .utf8) == "changed by hand\n", "an edited \(copy) is kept", result)
+            }
+            try FileManager.default.moveItem(at: source, to: sandbox.root.appending(path: "\(name) \(copy)"))
+        }
+        expect(try String(contentsOf: earlier, encoding: .utf8) == "changed by hand\n", "an earlier copy is kept", moved)
     }
 }
 

@@ -12,7 +12,9 @@ GitHub repository is `fahlman/SwiftRip-Tools`. Read `README.md`,
 - `Scripts/` owns the build and packaging workflow; `Manifest/` owns package
   URLs and checksums. `Source/`, `Build/`, `Artifacts/`, `Packages/`, and
   `PreparedToolUpdate/` contain source workspaces or generated outputs; do not
-  treat generated binaries as source changes.
+  treat generated binaries as source changes. A build checks out its source in
+  `Build/` and removes it when it ends. It stops if a copy is already there, which
+  may hold someone's changes.
 - Preserve exact upstream/fork revision checks and the app-relative libdvdcss
   loader patch. Verify the pins in the current scripts and manifests rather than
   treating a README version as proof of the revision being built.
