@@ -159,7 +159,7 @@ This records locations and does not grant authority to install anything:
 
 - Xcode, its command-line tools and the Metal toolchain: Xcode is
   `/Applications/Xcode.app` (`xcode-select -p`). `clang`, `gcc`, `git`,
-  `install_name_tool`, `lipo`, `make`, `otool`, `python3`, `strings`, `swift`,
+  `install_name_tool`, `lipo`, `make`, `otool`, `python3`, `swift`,
   `vtool` and `xcodebuild` are `/usr/bin` shims into it. Recover with Apple's
   Xcode release that matches the recorded build;
   `xcodebuild -downloadComponent MetalToolchain` fetches the Metal toolchain, as
