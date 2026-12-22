@@ -12,8 +12,8 @@ extension Context {
         // HandBrake's build downloads its bundled libraries with curl.
         try requireTools(["curl", "file", "git", "install_name_tool", "meson", "ninja", "otool", "tar", "xcrun"])
         try makeFolder(artifacts)
-        if chosen != .handbrake { try buildLibdvdcss(sources.libdvdcss) }
-        if chosen != .libdvdcss { try buildHandBrake(sources.handbrake) }
+        if chosen != .handbrake { try inBuildFolders(of: .libdvdcss, sources.libdvdcss, build: buildLibdvdcss) }
+        if chosen != .libdvdcss { try inBuildFolders(of: .handbrake, sources.handbrake, build: buildHandBrake) }
         if chosen == nil { try verifyTools(in: artifacts) }
         say("\nSwiftRip-Tools build complete.")
     }
@@ -24,16 +24,26 @@ extension Context {
         var prefix: URL
     }
 
-    /// A tool's own folder in Build, made anew for each build and holding its pinned source.
-    private func startBuild(of tool: Tool, _ pinned: PinnedSource) throws -> BuildFolders {
+    /// Builds a tool in its own folder in Build, made anew each time. Its pinned source is
+    /// there only during the build. One that is already there may hold someone's work, so the
+    /// build stops and leaves it.
+    private func inBuildFolders(of tool: Tool, _ pinned: PinnedSource, build: (BuildFolders) throws -> Void) throws {
         say("\nBuilding \(tool.fileName) \(pinned.version)...")
         let folder = root.appending(path: "Build/\(tool.name.lowercased())")
+        let source = folder.appending(path: "source")
+        guard !isPresent(source) else {
+            throw ScriptError("""
+                A copy of the \(tool.name) source is already there: \(source.path)
+                It may hold someone's changes, or an interrupted build left it, so it was left alone.
+                Move it, or delete it if nobody needs it, then build again.
+                """)
+        }
         try removeIfPresent(folder)
         try makeFolder(folder)
-        let source = folder.appending(path: "source")
+        defer { try? FileManager.default.removeItem(at: source) }
         try checkOutPinnedSource(tool, pinned, to: source)
-        return BuildFolders(source: source, build: folder.appending(path: Settings.architecture),
-                            prefix: folder.appending(path: "\(Settings.architecture)-prefix"))
+        try build(BuildFolders(source: source, build: folder.appending(path: Settings.architecture),
+                               prefix: folder.appending(path: "\(Settings.architecture)-prefix")))
     }
 
     /// Settings and libraries from the building Mac must not reach a tool. That includes the
@@ -54,8 +64,7 @@ extension Context {
         return artifact
     }
 
-    private func buildLibdvdcss(_ pinned: PinnedSource) throws {
-        let folders = try startBuild(of: .libdvdcss, pinned)
+    private func buildLibdvdcss(in folders: BuildFolders) throws {
         try requireFile(folders.source.appending(path: "meson.build"), "meson.build in the libdvdcss source")
 
         let target = "'-arch', '\(Settings.architecture)', '-mmacosx-version-min=\(Settings.minimumMacOS)'"
@@ -88,8 +97,7 @@ extension Context {
         try run("install_name_tool", ["-id", "@rpath/\(Tool.libdvdcss.fileName)", artifact.path])
     }
 
-    private func buildHandBrake(_ pinned: PinnedSource) throws {
-        let folders = try startBuild(of: .handbrake, pinned)
+    private func buildHandBrake(in folders: BuildFolders) throws {
         // Checked now, since the same fault in the finished tool shows only after a long build.
         let patch = folders.source.appending(path: handBrakePatchPath)
         try requireFile(patch, "SwiftRip patch in the HandBrake source")
