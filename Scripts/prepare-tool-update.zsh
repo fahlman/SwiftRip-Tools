@@ -169,7 +169,8 @@ mkdir "$OUTPUT_DIR/Manifest" "$OUTPUT_DIR/Packages" "$OUTPUT_DIR/ReleaseNotes"
 
 # The commit whose scripts make this package. Uncommitted changes add "-dirty", which
 # publish-swiftrip-tools.zsh refuses.
-git -C "$ROOT_DIR" describe --always --dirty --abbrev=40 --exclude='*' > "$OUTPUT_DIR/tools-revision.txt"
+changes="$(uncommitted_changes "$ROOT_DIR")"
+print -r -- "$(git -C "$ROOT_DIR" rev-parse HEAD)${changes:+-dirty}" > "$OUTPUT_DIR/tools-revision.txt"
 
 # The build and the package both take their sources from here.
 export SWIFTRIP_TOOLS_SOURCES="$OUTPUT_DIR/Manifest/sources.json"
