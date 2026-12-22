@@ -16,21 +16,20 @@ struct Publisher {
 
     private var releases: String { "repos/\(Settings.repository)/releases" }
 
-    /// Stops unless this release could be published from this checkout. Returns the commit
-    /// that the checkout and the branch are both at.
-    @discardableResult
-    func requirePublishable() throws -> String {
+    /// Stops unless this release could be published from this checkout.
+    func requirePublishable() throws {
         try context.requireTools(["gh", "git"])
-        let revision = try requireLatestBranch()
+        _ = try requireLatestBranch()
         try requireUnpublishedRelease()
-        return revision
     }
 
     /// Commits the update's pins, publishes its package as a release tagged at that commit,
     /// then pushes the pins. Returns that commit.
     mutating func publish(_ update: PreparedUpdate) throws -> String {
-        let start = try requirePublishable()
+        try context.requireTools(["gh", "git"])
+        let start = try requireLatestBranch()
         try require(update, preparedFrom: start)
+        try requireUnpublishedRelease()
         context.say("SwiftRip-Tools publish")
         context.say("Release: \(release.name)")
         context.say("Package: \(update.package.path)")
