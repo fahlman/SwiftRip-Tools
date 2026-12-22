@@ -9,7 +9,7 @@ WORK_DIR=""
 HANDBRAKE_VERSION=""
 LIBDVDCSS_VERSION=""
 DRY_RUN=false
-OUTPUT_FILE="${GITHUB_OUTPUT:-}"
+OUTPUT_FILE=""
 
 HANDBRAKE_UPSTREAM_REPOSITORY_URL="${SWIFTRIP_HANDBRAKE_UPSTREAM_REPOSITORY_URL:-https://github.com/HandBrake/HandBrake.git}"
 HANDBRAKE_SWIFTRIP_REPOSITORY_URL="${SWIFTRIP_HANDBRAKE_REPOSITORY_URL:-https://github.com/fahlman/SwiftRip-HandBrake.git}"
@@ -73,7 +73,6 @@ done
 require_value "HandBrake version" "$HANDBRAKE_VERSION"
 require_value "libdvdcss version" "$LIBDVDCSS_VERSION"
 require_command git
-require_command curl
 if [[ "$DRY_RUN" == false ]]; then
     require_command base64
 fi

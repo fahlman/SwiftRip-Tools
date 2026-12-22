@@ -28,7 +28,6 @@ echo "Checking required build tools..."
 require_command curl
 require_command file
 require_command otool
-require_command strings
 require_command tar
 require_command xcrun
 echo "Required build tools found."

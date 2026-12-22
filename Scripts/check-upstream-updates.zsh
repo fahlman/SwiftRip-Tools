@@ -6,7 +6,6 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 COMMON_SCRIPT="$SCRIPT_DIR/lib/common.zsh"
 HANDBRAKE_SCRIPT="$SCRIPT_DIR/build-handbrakecli.zsh"
 LIBDVDCSS_SCRIPT="$SCRIPT_DIR/build-libdvdcss.zsh"
-ISSUE_BODY_PATH="${RUNNER_TEMP:-/tmp}/swiftriptools-upstream-update.md"
 
 # shellcheck source=/dev/null
 source "$COMMON_SCRIPT"
@@ -92,42 +91,11 @@ latest_libdvdcss_version="$(version_latest ${(f)libdvdcss_tags})"
 latest_handbrake_version="$(version_latest "$current_handbrake_version" "$latest_handbrake_version")"
 latest_libdvdcss_version="$(version_latest "$current_libdvdcss_version" "$latest_libdvdcss_version")"
 
-handbrake_update="false"
-libdvdcss_update="false"
-if version_greater_than "$latest_handbrake_version" "$current_handbrake_version"; then
-    handbrake_update="true"
-fi
-if version_greater_than "$latest_libdvdcss_version" "$current_libdvdcss_version"; then
-    libdvdcss_update="true"
-fi
-
 update_available="false"
-if [[ "$handbrake_update" == "true" || "$libdvdcss_update" == "true" ]]; then
+if version_greater_than "$latest_handbrake_version" "$current_handbrake_version" ||
+    version_greater_than "$latest_libdvdcss_version" "$current_libdvdcss_version"; then
     update_available="true"
 fi
-
-cat > "$ISSUE_BODY_PATH" <<EOF
-# Upstream tool updates
-
-SwiftRip-Tools found upstream component versions that will be processed by the
-automatic update workflow.
-
-| Component | Current | Latest | Update available |
-| --- | --- | --- | --- |
-| HandBrake | $current_handbrake_version | $latest_handbrake_version | $handbrake_update |
-| libdvdcss | $current_libdvdcss_version | $latest_libdvdcss_version | $libdvdcss_update |
-
-## Automatic flow
-
-When the update workflow succeeds it will:
-
-- Create the matching SwiftRip-HandBrake source tag with the app-bundle patch.
-- Create the matching SwiftRip-libdvdcss source tag.
-- Build and verify the Apple silicon package.
-- Publish the SwiftRip-Tools release assets.
-- Update SwiftRip's manifests and provenance.
-- Create a new SwiftRip version tag for the GitHub release workflow.
-EOF
 
 echo ""
 echo "HandBrake: current $current_handbrake_version, latest $latest_handbrake_version"
@@ -144,9 +112,6 @@ if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
         print -r -- "update_available=$update_available"
         print -r -- "current_handbrake_version=$current_handbrake_version"
         print -r -- "latest_handbrake_version=$latest_handbrake_version"
-        print -r -- "current_libdvdcss_version=$current_libdvdcss_version"
         print -r -- "latest_libdvdcss_version=$latest_libdvdcss_version"
-        print -r -- "issue_title=Update SwiftRip-Tools upstream components"
-        print -r -- "issue_body_path=$ISSUE_BODY_PATH"
     } >> "$GITHUB_OUTPUT"
 fi
