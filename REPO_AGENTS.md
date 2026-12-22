@@ -28,8 +28,9 @@ GitHub repository is `fahlman/SwiftRip-Tools`. Read `README.md`,
 
 ## Existing commands
 
-- `Scripts/bootstrap-tools.zsh` verifies existing artifacts, else fetches the
-  pinned package, else builds. `--force` builds from source.
+- `Scripts/bootstrap-tools.zsh` restores the pinned package, replacing existing
+  artifacts. It builds only if the package cannot be downloaded, and stops if the
+  package is wrong. `--force` builds from source.
 - `Scripts/verify-swiftrip-tools.zsh` checks the generated artifacts, linkage,
   and app-bundle loader path, and that each binary contains only arm64. It
   prints each binary's minimum macOS and SDK without enforcing them.
@@ -37,12 +38,12 @@ GitHub repository is `fahlman/SwiftRip-Tools`. Read `README.md`,
   on small binaries it compiles; it runs none of them.
 - `Scripts/validate-repo.zsh` performs repository validation.
 - `swift -swift-version 6 Scripts/test-automatic-update.swift` tests the
-  automatic publisher's commit and release order with a fake `gh`; it publishes
-  nothing.
+  automatic publisher's commit and release order, and that the manual script
+  replaces nothing, with a fake `gh`; it publishes nothing.
 - `Scripts/package-swiftrip-tools.zsh` packages completed builds;
   `Scripts/publish-swiftrip-tools.zsh` publishes them. Packaging or publication
-  is distinct from source validation. The publish script replaces an existing
-  release file without asking (#11).
+  is distinct from source validation. The publish script stops instead of
+  replacing a file the release already has.
 - GitHub workflows:
   - `CI` runs on pull requests and pushes to `main`: the Xcode selector's test,
     repository validation, the artifact verifier's test, a fetch and verification
@@ -59,6 +60,14 @@ GitHub repository is `fahlman/SwiftRip-Tools`. Read `README.md`,
     commit that records the pins, and pushes it to `main` only after the
     release is verified. Release tags created before this change
     can record the previous tool pins; do not move them.
+- Paths that can publish, and what holds each (full map: #22). Every release needs
+  Ryan's approval, and that binds even where no switch works:
+  - `Upstream Updates`, by schedule, by hand, or as a rerun: only the workflow's
+    disabled state, set with `gh workflow disable upstream-updates.yml`. The job
+    reads no switch of its own. Nobody has tested whether that state also stops
+    a rerun, or a start by hand on an older branch or tag, and both run their own
+    older copy of the workflow. Don't rely on it alone.
+  - `Scripts/publish-swiftrip-tools.zsh`, run by hand: no switch.
 - Follow `SECURITY.md` for private vulnerability reporting. Preserve the exact
   source and license trail for every published executable package.
 
@@ -72,7 +81,7 @@ command here asks for every check on every commit.
   `Scripts/validate-repo.zsh`. It checks unstaged whitespace, that no generated
   output is tracked, and shell syntax; it builds nothing. On a clean checkout it
   cannot see whitespace in committed changes.
-- **Publisher test**, for changes to the automatic or prepare scripts,
+- **Publisher test**, for changes to any script it runs,
   `Scripts/lib/common.zsh`, or the release order:
   `swift -swift-version 6 Scripts/test-automatic-update.swift`. It runs against
   a fake `gh`, a local `origin` and a stand-in for source sync and package

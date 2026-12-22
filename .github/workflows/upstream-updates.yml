@@ -88,13 +88,16 @@ jobs:
   report-failure:
     name: Record Failed Automatic Update
     needs: [check, update]
-    if: needs.check.outputs.update_available == 'true' && needs.update.result == 'failure'
+    # GitHub skips a job when one it needs failed, unless its condition uses a
+    # status function such as cancelled(). A job that times out can end as cancelled.
+    if: ${{ !cancelled() && (needs.update.result == 'failure' || needs.update.result == 'cancelled') }}
     runs-on: ubuntu-latest
 
     steps:
       - name: Open or update tracking issue
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           ISSUE_TITLE: Automatic SwiftRip upstream update failed
         run: |
           issue_body=$(cat <<EOF
