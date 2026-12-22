@@ -180,7 +180,7 @@ private struct Options {
     }
 
     func requiredVersion(_ name: String) throws -> ReleaseVersion {
-        guard let version = try version(name) else { throw UsageError(description: "\(name) is needed.") }
+        guard let version = try self.version(name) else { throw UsageError(description: "\(name) is needed.") }
         return version
     }
 }

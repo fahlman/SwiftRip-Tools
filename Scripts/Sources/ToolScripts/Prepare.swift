@@ -77,13 +77,13 @@ extension Context {
     /// that version is pinned.
     private func resolve(_ tool: Tool, _ wanted: WantedSource) throws -> PinnedSource {
         let tag = Release.sourceTag(tool, wanted.version)
-        let found: String?
+        let tagged: String?
         do {
-            found = try commit(ofTag: tag, in: repositories[tool].swiftRip)
+            tagged = try commit(ofTag: tag, in: repositories[tool].swiftRip)
         } catch {
             throw ScriptError("Could not look up the \(tool.name) source tag \(tag), so it may or may not exist.")
         }
-        guard let found else {
+        guard let found = tagged else {
             throw ScriptError("The \(tool.name) source tag does not exist: \(tag)\nMake it with sync-sources before preparing.")
         }
         if let pinned = wanted.commit, pinned != found {
