@@ -54,8 +54,10 @@ extension Context {
             } else {
                 say("Downloading the package...")
                 let download = staging.appending(path: "download")
-                guard try status(of: "curl", ["-fL", manifest.url, "-o", download.path]) == 0 else {
-                    throw PackageUnavailable(description: "The package could not be downloaded: \(manifest.url)")
+                do {
+                    _ = try self.download([manifest.url, "-o", download.path])
+                } catch {
+                    throw PackageUnavailable(description: "The package could not be downloaded: \(manifest.url)\n\(error)")
                 }
                 try requirePinned(download)
                 try makeFolder(package.deletingLastPathComponent())

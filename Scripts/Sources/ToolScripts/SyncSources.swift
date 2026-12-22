@@ -40,10 +40,11 @@ extension Context {
 
         if let token {
             let credentials = Data("x-access-token:\(token)".utf8).base64EncodedString()
-            try setting([
+            // Pushing the same commit to the same tag again changes nothing.
+            _ = try setting([
                 "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.extraheader",
                 "GIT_CONFIG_VALUE_0": "Authorization: Basic \(credentials)",
-            ]).run("git", ["-C", folder.path, "push", "--quiet", ours, "HEAD:refs/tags/\(tag)"])
+            ]).sourceGit(["-C", folder.path, "push", "--quiet", ours, "HEAD:refs/tags/\(tag)"])
         } else {
             say("Not pushed: \(tag)")
         }
@@ -65,7 +66,7 @@ extension Context {
     /// repository that lacks the older commits refuses a push from a shallow copy.
     private func checkOut(_ tag: String, at expected: String, from repository: String, to folder: URL) throws {
         try run("git", ["init", "--quiet", folder.path])
-        _ = try askSourceRepository(["-C", folder.path, "fetch", "--quiet", "--no-tags", repository, "refs/tags/\(tag)"])
+        _ = try sourceGit(["-C", folder.path, "fetch", "--quiet", "--no-tags", repository, "refs/tags/\(tag)"])
         try run("git", ["-C", folder.path, "checkout", "--quiet", "--detach", "FETCH_HEAD"])
         let found = try head(of: folder)
         guard found == expected else {

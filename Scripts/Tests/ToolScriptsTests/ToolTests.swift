@@ -152,8 +152,12 @@ struct ToolTests {
         try restore("fetch", succeeds: false, leaves: old)
         try restore("bootstrap", succeeds: true, leaves: new, builds: true)
 
+        // A download that is cut off once is tried again.
         try old.write(to: handBrakeCLI)
-        try download("cp '\(package.path)' \"$2\"")
+        try download("""
+            if [[ ! -f "$FAKE/tried" ]]; then print half > "$2"; print > "$FAKE/tried"; exit 18; fi
+            cp '\(package.path)' "$2"
+            """)
         try restore("bootstrap", succeeds: true, leaves: new)
         // The package is not downloaded again.
         try download("exit 1")
