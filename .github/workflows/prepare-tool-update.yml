@@ -20,14 +20,18 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Prepare to build
         uses: ./.github/actions/prepare-build
 
       - name: Prepare candidate packages
+        env:
+          HANDBRAKE_VERSION: ${{ inputs.handbrake_version }}
         run: |
           Scripts/prepare-tool-update.zsh \
-            --handbrake-version "${{ inputs.handbrake_version }}" \
+            --handbrake-version "$HANDBRAKE_VERSION" \
             --output-dir PreparedToolUpdate
 
       - name: Write job summary
