@@ -30,17 +30,7 @@ libdvdcss is not authored by the SwiftRip project. libdvdcss remains under the c
 
 ## Build Tools
 
-SwiftRip-Tools may use developer-installed build tools such as:
-
-- clang / Xcode command-line tools
-- Meson
-- Ninja
-- Git
-- curl
-- tar
-- lipo
-- install_name_tool
-- codesign
+SwiftRip-Tools is built with Xcode and other developer-installed tools. [What a build needs](README.md#what-a-build-needs) in the README lists them.
 
 These tools are used to build artifacts during development. They are not intended to be runtime dependencies of SwiftRip.app.
 
