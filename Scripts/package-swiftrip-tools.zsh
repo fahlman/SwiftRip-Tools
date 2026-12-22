@@ -76,6 +76,10 @@ gzip -n "$TAR_PATH"
 ACTUAL_SHA256="$(sha256_file "$PACKAGE_PATH")"
 
 echo ""
+echo "Package contents:"
+/usr/bin/tar -tvzf "$PACKAGE_PATH"
+
+echo ""
 echo "Package SHA-256:"
 echo "$ACTUAL_SHA256  $PACKAGE_PATH"
 
