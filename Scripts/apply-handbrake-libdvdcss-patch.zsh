@@ -3,6 +3,9 @@ set -euo pipefail
 
 TARGET_PATH="${1:-}"
 
+# shellcheck source=/dev/null
+source "$(cd "$(dirname "$0")" && pwd)/lib/common.zsh"
+
 if [[ -z "$TARGET_PATH" || "$TARGET_PATH" == "-h" || "$TARGET_PATH" == "--help" ]]; then
     echo "Usage: $0 PATH_TO_A03_MACOS_HARDENED_RUNTIME_DLOPEN_PATCH"
     exit $([[ -z "$TARGET_PATH" ]] && echo 64 || echo 0)
@@ -14,15 +17,14 @@ if [[ ! -f "$TARGET_PATH" ]]; then
     exit 1
 fi
 
-/usr/bin/python3 - "$TARGET_PATH" <<'PY'
+/usr/bin/python3 - "$TARGET_PATH" "$LIBDVDCSS_LEGACY_PATH" "$LIBDVDCSS_APP_PATH" <<'PY'
 from pathlib import Path
 import sys
 
 path = Path(sys.argv[1])
 text = path.read_text(encoding="utf-8")
 
-old = '+  #define CSS_USR_LOCAL_LIB "/usr/local/lib/libdvdcss.2.dylib"'
-new = '+  #define CSS_USR_LOCAL_LIB "@executable_path/../Frameworks/libdvdcss.2.dylib"'
+old, new = (f'+  #define CSS_USR_LOCAL_LIB "{library}"' for library in sys.argv[2:])
 
 old_count = text.count(old)
 new_count = text.count(new)

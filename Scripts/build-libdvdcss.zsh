@@ -125,12 +125,4 @@ install_name_tool -id "@rpath/libdvdcss.2.dylib" "$ARTIFACT_DYLIB"
 
 echo ""
 echo "Built artifact: $ARTIFACT_DYLIB"
-file "$ARTIFACT_DYLIB"
-otool -D "$ARTIFACT_DYLIB"
-
-echo ""
-echo "Checking that it loads only macOS libraries..."
-require_system_libraries "$ARTIFACT_DYLIB"
-echo "It loads only macOS libraries."
-echo ""
 echo "libdvdcss build complete."

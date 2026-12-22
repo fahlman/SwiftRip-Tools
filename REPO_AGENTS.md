@@ -61,7 +61,8 @@ versions here are observations, not artifact pins.
 - `Scripts/bootstrap-tools.zsh` restores the pinned package, replacing existing
   artifacts. It builds only if the package cannot be downloaded, and stops if the
   package is wrong. `--force` builds from source.
-- `Scripts/verify-swiftrip-tools.zsh` checks the generated artifacts, linkage,
+- `Scripts/verify-swiftrip-tools.zsh` is the only check of finished tools, and
+  building, packaging and restoring all run it. It checks the artifacts, linkage,
   and app-bundle loader path, that each binary contains only arm64, and that it
   loads only libraries macOS provides. It prints each binary's minimum macOS and
   SDK without enforcing them.
