@@ -30,7 +30,7 @@ jobs:
         id: check
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: Scripts/check-upstream-updates.zsh
+        run: swift run --package-path Scripts swiftrip-tools check-updates
 
     outputs:
       update_available: ${{ steps.check.outputs.update_available }}
@@ -54,10 +54,8 @@ jobs:
       - name: Build, publish, and dispatch update
         env:
           SWIFTRIP_AUTOMATION_TOKEN: ${{ secrets.SWIFTRIP_AUTOMATION_TOKEN }}
-          SWIFTRIP_TOOLS_BRANCH: main
-          SWIFTRIP_APP_REPOSITORY: fahlman/SwiftRip
         run: |
-          Scripts/automatic-upstream-update.zsh \
+          swift run --package-path Scripts swiftrip-tools automatic-update \
             --handbrake-version "${{ needs.check.outputs.latest_handbrake_version }}" \
             --libdvdcss-version "${{ needs.check.outputs.latest_libdvdcss_version }}"
 

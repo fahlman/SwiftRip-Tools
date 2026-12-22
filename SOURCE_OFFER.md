@@ -44,20 +44,20 @@ The `swiftrip-libdvdcss-<version>` tag points at VideoLAN's own commit for that 
 Build and verify Apple Silicon artifacts:
 
 ```sh
-Scripts/bootstrap-tools.zsh --force
+swift run --package-path Scripts swiftrip-tools bootstrap --force
 ```
 
 Package a rebuilt artifact set:
 
 ```sh
-Scripts/package-swiftrip-tools.zsh
+swift run --package-path Scripts swiftrip-tools package
 ```
 
 Prepare a package set with its manifest, release notes, and source pins, then publish it:
 
 ```sh
-Scripts/prepare-tool-update.zsh
-Scripts/publish-swiftrip-tools.zsh
+swift run --package-path Scripts swiftrip-tools prepare
+swift run --package-path Scripts swiftrip-tools publish
 ```
 
 ## Earlier Releases

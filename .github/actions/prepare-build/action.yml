@@ -28,4 +28,4 @@ runs:
 
     - name: Validate repository
       shell: bash
-      run: Scripts/validate-repo.zsh
+      run: swift run --package-path Scripts swiftrip-tools validate
