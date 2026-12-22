@@ -92,10 +92,15 @@ struct PublishTests {
 
     // MARK: Before anything is published
 
-    @Test(arguments: ["with an edited file", "with a new file", "with a commit of its own", "whose state cannot be read", "behind the branch"])
+    @Test(arguments: ["with an edited file", "with an edited file marked assume-unchanged", "with an edited file marked skip-worktree",
+                      "with a new file", "with a commit of its own", "whose state cannot be read", "behind the branch"])
     func `only the branch's latest commit is ever published`(checkout: String) throws {
         switch checkout {
         case "with an edited file":
+            try place("Not committed", at: sandbox.work.appending(path: "README.md"))
+        case "with an edited file marked assume-unchanged", "with an edited file marked skip-worktree":
+            // Git's own status leaves these out.
+            try git("update-index", "--\(checkout.split(separator: " ").last!)", "README.md", in: sandbox.work)
             try place("Not committed", at: sandbox.work.appending(path: "README.md"))
         case "with a new file":
             try place("Not committed", at: sandbox.work.appending(path: "Notes/Added.md"))
@@ -122,9 +127,17 @@ struct PublishTests {
         #expect(sandbox.uploads == 0 && !sandbox.isSwiftRipNotified)
     }
 
-    @Test(arguments: ["commit", "stage"])
+    @Test(arguments: ["commit", "stage", "hide"])
     func `a checkout that changed during the build is not published`(change: String) throws {
         try sandbox.turnOn("\(change)-during-build")
+        let result = try sandbox.updateAutomatically()
+        try expectStopped(result)
+        #expect(sandbox.isBuilt && result.output.contains("Nothing was published"), "\(result)")
+        #expect(try sandbox.uploads == 0 && sandbox.draft().isEmpty && sandbox.releaseTag().isEmpty)
+    }
+
+    @Test func `a commit that takes the pins with something else is not published`() throws {
+        try sandbox.turnOn("commit-during-checks")
         let result = try sandbox.updateAutomatically()
         try expectStopped(result)
         #expect(sandbox.isBuilt && result.output.contains("Nothing was published"), "\(result)")
@@ -157,12 +170,15 @@ struct PublishTests {
     }
 
     @Test(arguments: ["another package", "a manifest for another release", "sources for another release",
-                      "a folder prepared from an earlier commit", "a folder prepared with uncommitted changes", "a folder without its sources"])
+                      "a folder prepared from an earlier commit", "a folder prepared with uncommitted changes",
+                      "a folder prepared with a new file", "a folder without its sources"])
     func `a prepared folder that disagrees with itself is not published`(problem: String) throws {
         try sandbox.makeSourceTags()
         let folder = sandbox.work.appending(path: "PreparedToolUpdate")
         let readme = sandbox.work.appending(path: "README.md"), original = try text(of: readme)
+        let added = sandbox.work.appending(path: "Notes/Added.md")
         if problem == "a folder prepared with uncommitted changes" { try place("Not committed", at: readme) }
+        if problem == "a folder prepared with a new file" { try place("Not committed", at: added) }
         let prepared = try sandbox.prepare()
         #expect(prepared.succeeded, "\(prepared)")
         switch problem {
@@ -177,6 +193,8 @@ struct PublishTests {
             try git("push", "--quiet", "origin", "main", in: sandbox.work)
         case "a folder prepared with uncommitted changes":
             try place(original, at: readme)
+        case "a folder prepared with a new file":
+            try FileManager.default.removeItem(at: added)
         default:
             try FileManager.default.removeItem(at: folder.appending(path: "Manifest/sources.json"))
         }
