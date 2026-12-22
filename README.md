@@ -37,7 +37,7 @@ The bootstrap script restores the pinned tool package for the selected architect
 - `Artifacts/macos-arm64/HandBrakeCLI`
 - `Artifacts/macos-arm64/libdvdcss.2.dylib`
 
-The tools are now built for Apple silicon only, with macOS 27 as the minimum. A package without `-macos-27.0` in its name was built before that, for an earlier macOS; verification prints the minimum of each tool. Intel builds were retired because macOS 27 does not run on Intel Macs; Intel packages that were already published stay available from their releases. `SOURCE_OFFER.md` lists the commit to rebuild each earlier release from and the sources it pins.
+The tools are now built for Apple silicon only, with macOS 27 as the minimum. Packages published before September 26, 2026 were built for earlier versions of macOS; verification prints the minimum of each tool. Intel builds were retired because macOS 27 does not run on Intel Macs; Intel packages that were already published stay available from their releases. `SOURCE_OFFER.md` lists the commit to rebuild each earlier release from and the sources it pins.
 
 Force a rebuild with:
 
