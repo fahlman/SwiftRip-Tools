@@ -356,7 +356,6 @@ try test("the update check never offers an older or unreadable version") { sandb
         let result = try run(["Scripts/check-upstream-updates.zsh"], in: sandbox.work, environment: [
             "PATH": sandbox.fake.path + ":" + (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"),
             "FAKE_GH": sandbox.fake.path,
-            "RUNNER_TEMP": sandbox.root.path,
             "GITHUB_OUTPUT": outputs.path,
             "GIT_CONFIG_COUNT": "1",
             "GIT_CONFIG_KEY_0": "url.file://\(upstream.path).insteadOf",
