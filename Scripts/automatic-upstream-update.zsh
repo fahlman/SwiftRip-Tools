@@ -96,7 +96,7 @@ GH_TOKEN="$AUTOMATION_TOKEN" \
 
 PACKAGE_VERSION="$(json_value "$ROOT_DIR/Manifest/swiftrip-tools.json" version)"
 RELEASE_TAG="$PACKAGE_VERSION"
-TOOLS_REVISION="$(git -C "$ROOT_DIR" rev-parse HEAD)"
+TOOLS_REVISION="$(<"$OUTPUT_DIR/published-revision.txt")"
 read_sources "$PINNED_SOURCES_FILE"
 
 echo "Dispatching tool update to SwiftRip at $TOOLS_REVISION..."
