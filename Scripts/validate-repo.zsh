@@ -3,8 +3,10 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
+# Compares with an empty tree, so it reads every tracked file. A plain diff is empty
+# on a clean checkout, which is what CI has.
 echo "Checking whitespace..."
-git -C "$ROOT_DIR" diff --check
+git -C "$ROOT_DIR" diff --check "$(git -C "$ROOT_DIR" hash-object -t tree /dev/null)"
 
 echo "Checking generated artifacts are not tracked..."
 TRACKED_GENERATED="$(

@@ -12,6 +12,10 @@ swiftrip_tools_package_version() {
     print -r -- "handbrake-${handbrake_version}-libdvdcss-${libdvdcss_version}-macos-${SWIFTRIP_TOOLS_MIN_MACOS}"
 }
 
+# How fetch-swiftrip-tools.zsh exits when the pinned package could not be downloaded.
+# Any other failure means that a package is there but cannot be trusted or used.
+PACKAGE_UNAVAILABLE_STATUS=69
+
 require_command() {
     local command_name="$1"
 

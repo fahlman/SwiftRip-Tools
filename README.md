@@ -32,7 +32,7 @@ Generated tool artifacts are intentionally not committed to Git. On a clean chec
 Scripts/bootstrap-tools.zsh
 ```
 
-The bootstrap script first verifies any existing local artifacts. If they are missing or invalid, it tries to download the pinned tool package for the selected architecture. If the package is unavailable, it falls back to building the tools locally:
+The bootstrap script restores the pinned tool package for the selected architecture, downloading it if it is not already in `Packages/`. That replaces any existing local artifacts, including a local build. If the package cannot be downloaded, it falls back to building the tools locally. If the package is there but is not the pinned one, or fails verification, it stops and leaves the existing artifacts alone. Either way, the tools are at:
 
 - `Artifacts/macos-arm64/HandBrakeCLI`
 - `Artifacts/macos-arm64/libdvdcss.2.dylib`
@@ -115,7 +115,7 @@ Publish the generated file from `Packages/` to the GitHub release URL recorded i
 
 Package and release names follow `handbrake-<version>-libdvdcss-<version>-macos-<minimum macOS>`. Rebuilding the same tools for a newer macOS therefore publishes a new release and never replaces a package that SwiftRip already pins by checksum.
 
-Use the publish helper to either upload with GitHub CLI or open the exact release page and reveal the package in Finder:
+Use the publish helper to either upload with GitHub CLI or open the exact release page and reveal the package in Finder. It stops instead of replacing a file the release already has:
 
 ```sh
 Scripts/publish-swiftrip-tools.zsh
