@@ -148,15 +148,19 @@ command here asks for every check on every commit.
 
 ## Tools
 
-Where the commands' tools are, as found on 2026-12-18, and how to recover them.
+Where the commands' tools are, as found on 2026-12-21, and how to recover them.
 This records locations and does not grant authority to install anything:
 
 - Xcode, its command-line tools and the Metal toolchain: Xcode is
-  `/Applications/Xcode.app` (`xcode-select -p`). `xcodebuild`, `swift`, `git`,
-  `python3` and `lipo` are `/usr/bin` shims into it, `shasum` is `/usr/bin/shasum` and
-  `zsh` is `/bin/zsh`. Recover with Apple's Xcode release that matches the
-  recorded build; `xcodebuild -downloadComponent MetalToolchain` fetches the
-  Metal toolchain, as the build workflows do.
+  `/Applications/Xcode.app` (`xcode-select -p`). `clang`, `gcc`, `git`,
+  `install_name_tool`, `lipo`, `make`, `otool`, `python3`, `strings`, `swift`,
+  `vtool` and `xcodebuild` are `/usr/bin` shims into it. Recover with Apple's
+  Xcode release that matches the recorded build;
+  `xcodebuild -downloadComponent MetalToolchain` fetches the Metal toolchain, as
+  the build workflows do.
+- macOS itself: `/bin/zsh`, and in `/usr/bin`: `awk`, `base64`, `curl`, `file`,
+  `gzip`, `plutil`, `sed`, `shasum`, `tar` and `xcrun`. If one is missing or
+  damaged, only reinstalling macOS restores it, so ask Ryan.
 - GitHub CLI: `/opt/local/bin/gh`, the MacPorts `gh` package. Reinstalling it
   needs an administrator, so ask Ryan.
 - Native build tools (autoconf, automake, cmake, libtool, meson, nasm, ninja,
@@ -174,8 +178,18 @@ This records locations and does not grant authority to install anything:
     reads no switch of its own. Nobody has tested whether that state also stops
     a rerun, or a start by hand on an older branch or tag, and both run their own
     older copy of the workflow. Don't rely on it alone.
+  - `Scripts/automatic-upstream-update.zsh`, run by hand with a token in
+    `SWIFTRIP_AUTOMATION_TOKEN` or `GITHUB_TOKEN`: no switch. This is the script
+    the workflow runs. It never reads the workflow's state, so it publishes even
+    while the workflow is disabled.
   - `Scripts/publish-swiftrip-tools.zsh`, run by hand: no switch.
-- `Upstream Updates` can create source tags, build packages, publish releases,
+- **Written hold.** Only Ryan's approval holds the two scripts without a switch.
+  Never run either on the real repository, or make a release or its tag any other
+  way, before he approves that release. The publisher test runs both with fakes
+  and is safe.
+- `Scripts/sync-upstream-sources.zsh` publishes no release, but without
+  `--dry-run` it pushes source tags to the two forks. It needs the same approval.
+- `Upstream Updates`, or its script, can create source tags, build packages, publish releases,
   push to `main`, and dispatch updates to SwiftRip. It is not a read-only
   version check. Never assume it is paused: on 2026-12-09 GitHub reported it
   disabled for inactivity, and on 2026-12-10 it reported it active again
