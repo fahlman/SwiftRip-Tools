@@ -32,3 +32,14 @@ jobs:
           persist-credentials: false
       - run: Scripts/select-xcode.zsh
       - run: ./with-old-publisher.zsh
+
+  approved:
+    name: Merge the approved pull requests into today's main, and run CI's checks
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: Scripts/select-xcode.zsh
+      - run: ./on-current-main.zsh
