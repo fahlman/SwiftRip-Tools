@@ -39,6 +39,9 @@ private let usage = """
       automatic-update --handbrake-version VERSION --libdvdcss-version VERSION
           Runs sync-sources, prepare and publish, then notifies SwiftRip. The token in
           SWIFTRIP_AUTOMATION_TOKEN needs write access to all four repositories.
+      notify-swiftrip --release NAME
+          Tells SwiftRip about a published release, which starts a release of SwiftRip. The
+          automatic update does this itself, so this is only for when that failed.
     """
 
 /// The command was written wrongly, so nothing was done.
@@ -121,6 +124,10 @@ private func perform(_ command: String, _ options: Options, in context: Context)
         try context.updateAutomatically(handbrake: options.requiredVersion("--handbrake-version"),
                                         libdvdcss: options.requiredVersion("--libdvdcss-version"),
                                         token: context.automationToken())
+    case "notify-swiftrip":
+        try options.allowOnly("--release")
+        guard let name = options.value("--release") else { throw UsageError(description: "--release is needed.") }
+        try context.notifySwiftRip(of: name)
     default:
         throw UsageError(description: "There is no command named \(command).")
     }

@@ -191,6 +191,9 @@ This records locations and does not grant authority to install anything:
     never reads the workflow's state, so it publishes even while the workflow is
     disabled.
   - `swiftrip-tools publish`, run by hand: no switch.
+  - `swiftrip-tools notify-swiftrip`, run by hand: no switch here. It publishes
+    nothing in this repository, but it starts a release of SwiftRip unless SwiftRip's
+    own workflow is disabled.
   - The zsh scripts these replaced, in a checkout of an older commit: no switch.
 - **Written hold.** Only Ryan's approval holds the commands without a switch.
   Never run one on the real repository, or make a release or its tag any other

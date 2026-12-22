@@ -230,12 +230,12 @@ struct Publisher {
             }
         case let records? where records.contains(where: { !$0.isDraft }):
             state = "published"
-            recovery = "confirm the tagged commit pins the published files, check that whatever else is on \(Settings.branch) does not change what was built, merge the tag into it, then notify SwiftRip."
+            recovery = "confirm the tagged commit pins the published files, check that whatever else is on \(Settings.branch) does not change what was built, merge the tag into it, then run notify-swiftrip --release \(release.name)."
         default:
             state = "draft"
             recovery = tag == "none"
                 ? "delete the draft release, then run the update again."
-                : "confirm the tagged commit pins one draft's files, publish that draft by its ID, merge the tag into \(Settings.branch), then notify SwiftRip."
+                : "confirm the tagged commit pins one draft's files, publish that draft by its ID, merge the tag into \(Settings.branch), then run notify-swiftrip --release \(release.name)."
         }
 
         var lines = [reason, "Release \(release.name): \(state). Its tag: \(tag)."]
