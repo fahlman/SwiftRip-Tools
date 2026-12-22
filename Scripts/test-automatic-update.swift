@@ -62,6 +62,10 @@ if [[ -f "$FAKE_GH/stage-during-build" ]]; then
     print Meanwhile >> "${0:A:h}/../README.md"
     git -C "${0:A:h}/.." add README.md
 fi
+if [[ -f "$FAKE_GH/hide-during-build" ]]; then
+    print Meanwhile >> "${0:A:h}/select-xcode.zsh"
+    git -C "${0:A:h}/.." update-index --assume-unchanged Scripts/select-xcode.zsh
+fi
 """
 
 // $FAKE_GH holds one folder per fake release, named by its ID, and the switches
@@ -171,10 +175,15 @@ case "$method $url" in
 esac
 """
 
-// Makes a push succeed on the server while reporting failure, or a status check fail.
+// Makes a push succeed on the server while reporting failure, a status check fail, or
+// someone else commit the pins with an edit of their own while they are being checked.
 let fakeGit = """
 #!/bin/zsh
 [[ -f "$FAKE_GH/fail-status" && "$*" == *" status --porcelain "* ]] && exit 128
+if [[ -f "$FAKE_GH/commit-during-checks" && "$*" == "-C "*" diff --check" ]]; then
+    print Meanwhile >> "$2/Scripts/select-xcode.zsh"
+    /usr/bin/git -C "$2" commit --quiet --all -m Meanwhile
+fi
 /usr/bin/git "$@"
 result=$?
 [[ -f "$FAKE_GH/lose-push" && "$*" == *" push origin "*":refs/heads/main" ]] && exit 1
@@ -557,6 +566,15 @@ try test("only the branch's latest commit is ever published") { sandbox in
     try write("Not committed", to: added)
     try expectRefused("with a new file")
     try FileManager.default.removeItem(at: added)
+    // Git's own status leaves these out.
+    let script = "Scripts/build-libdvdcss.zsh"
+    for mark in ["assume-unchanged", "skip-worktree"] {
+        try git("update-index", "--\(mark)", script, in: sandbox.work)
+        try write("Not committed", to: sandbox.work.appending(path: script))
+        try expectRefused("with an edited file marked \(mark)")
+        try git("update-index", "--no-\(mark)", script, in: sandbox.work)
+        try git("checkout", "--quiet", "--", script, in: sandbox.work)
+    }
     try sandbox.set("fail-status")
     try expectRefused("whose state cannot be read")
     try sandbox.clear("fail-status")
@@ -575,9 +593,9 @@ try test("a branch that moved during the build stops before publishing") { sandb
     expect(sandbox.uploads == 0 && !sandbox.dispatched, "nothing is uploaded or sent", result)
 }
 
-for change in ["commit", "stage"] {
-    try test("a checkout with a \(change) during the build stops before publishing") { sandbox in
-        try sandbox.set("\(change)-during-build")
+for change in ["commit-during-build", "stage-during-build", "hide-during-build", "commit-during-checks"] {
+    try test("a change to the checkout stops publishing: \(change)") { sandbox in
+        try sandbox.set(change)
         let head = try sandbox.head()
         let result = try sandbox.publish()
         try expectStopped(sandbox, result, head: head)

@@ -279,7 +279,7 @@ require_unchanged_checkout() {
     local revision changes
 
     if ! revision="$(git -C "$ROOT_DIR" rev-parse HEAD)" \
-        || ! changes="$(git -C "$ROOT_DIR" status --porcelain --untracked-files=all)"; then
+        || ! changes="$(uncommitted_changes "$ROOT_DIR")"; then
         echo "ERROR: Could not read the state of this checkout. Nothing was published." >&2
         exit 1
     fi
@@ -346,14 +346,6 @@ if [[ ! -f "$RELEASE_NOTES_PATH" ]]; then
     exit 1
 fi
 
-echo "Checking generated metadata before publishing..."
-git -C "$ROOT_DIR" diff --check
-"$SCRIPT_DIR/validate-repo.zsh"
-
-typeset -a package_paths
-package_paths=("$OUTPUT_DIR/Packages/"*.tar.gz)
-
-echo "Committing updated SwiftRip-Tools pins..."
 typeset -a pin_paths
 pin_paths=(
     Manifest/swiftrip-tools.json
@@ -363,21 +355,36 @@ pin_paths=(
     SOURCE_OFFER.md
     THIRD_PARTY_NOTICES.md
 )
+# The release holds the commit this update started from and these pins as just written.
+# Nothing else that is in this checkout, or comes into it, can be in the release.
+add_pins() {
+    git -C "$ROOT_DIR" update-index -- "${pin_paths[@]}" && git -C "$ROOT_DIR" write-tree
+}
+PINNED_TREE="$(with_new_index "$ROOT_DIR" "$START_REVISION" add_pins)"
 
+echo "Checking generated metadata before publishing..."
+git -C "$ROOT_DIR" diff --check
+"$SCRIPT_DIR/validate-repo.zsh"
+
+typeset -a package_paths
+package_paths=("$OUTPUT_DIR/Packages/"*.tar.gz)
+
+echo "Committing updated SwiftRip-Tools pins..."
 git -C "$ROOT_DIR" config user.name "SwiftRip upstream automation"
 git -C "$ROOT_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-if git -C "$ROOT_DIR" diff --quiet HEAD -- "${pin_paths[@]}"; then
+if [[ "$PINNED_TREE" == "$(git -C "$ROOT_DIR" rev-parse "$START_REVISION^{tree}")" ]]; then
     echo "SwiftRip-Tools pins are already committed."
+    TOOLS_REVISION="$START_REVISION"
 else
-    git -C "$ROOT_DIR" commit -m "Update HandBrake $HANDBRAKE_VERSION and libdvdcss $LIBDVDCSS_VERSION" -- "${pin_paths[@]}"
+    TOOLS_REVISION="$(git -C "$ROOT_DIR" commit-tree "$PINNED_TREE" -p "$START_REVISION" \
+        -m "Update HandBrake $HANDBRAKE_VERSION and libdvdcss $LIBDVDCSS_VERSION")"
 fi
-TOOLS_REVISION="$(git -C "$ROOT_DIR" rev-parse HEAD)"
-# Only the pins may come between the commit the package was built from and this one.
-if [[ "$TOOLS_REVISION" != "$START_REVISION" \
-    && "$(git -C "$ROOT_DIR" rev-parse "$TOOLS_REVISION^@")" != "$START_REVISION" ]]; then
+# This moves the checkout to that commit, and fails if anything else has moved it.
+if ! git -C "$ROOT_DIR" update-ref HEAD "$TOOLS_REVISION" "$START_REVISION"; then
     echo "ERROR: Another commit was made in this checkout during the update. Nothing was published." >&2
     exit 1
 fi
+git -C "$ROOT_DIR" update-index -- "${pin_paths[@]}"
 
 # The branch takes the new pins only after the release is verified, so it never
 # names a package that cannot be downloaded.
