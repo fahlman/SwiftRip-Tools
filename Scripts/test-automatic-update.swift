@@ -179,7 +179,10 @@ func run(_ arguments: [String], in directory: URL, environment: [String: String]
     process.executableURL = URL(filePath: "/usr/bin/env")
     process.arguments = arguments
     process.currentDirectoryURL = directory
-    var merged = ProcessInfo.processInfo.environment
+    // The scripts read SWIFTRIP_* settings, which could name a real repository, so
+    // none is inherited. Git may use only local repositories.
+    var merged = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("SWIFTRIP_") }
+    merged["GIT_ALLOW_PROTOCOL"] = "file"
     merged["GIT_CONFIG_GLOBAL"] = "/dev/null"
     merged["GIT_AUTHOR_NAME"] = "Test"
     merged["GIT_AUTHOR_EMAIL"] = "test@example.invalid"
@@ -552,6 +555,54 @@ for mismatched in ["HandBrake", "libdvdcss"] {
         expect(result.status != 0 && result.output.contains("\(mismatched) source tag does not match"), "preparing fails", result)
         expect(!FileManager.default.fileExists(atPath: sandbox.work.appending(path: "Scripts/built").path), "nothing is built", result)
     }
+}
+
+try test("source tags reach repositories that lack the newer history") { sandbox in
+    let patch = "contrib/libdvdread/A03-macOS-hardened-runtime-dlopen.patch"
+    let define = "+  #define CSS_USR_LOCAL_LIB "
+    var upstreamCommits: [String: String] = [:]
+    // Each SwiftRip repository holds only the first of its upstream's three commits.
+    for name in ["HandBrake", "libdvdcss"] {
+        let upstream = sandbox.root.appending(path: name)
+        let ours = sandbox.root.appending(path: "SwiftRip-\(name).git")
+        try write(define + #""/usr/local/lib/libdvdcss.2.dylib""#, to: upstream.appending(path: patch))
+        try git("init", "--quiet", "--initial-branch=main", in: upstream)
+        try git("add", "--all", in: upstream)
+        try git("commit", "--quiet", "-m", "One", in: upstream)
+        try git("clone", "--quiet", "--bare", upstream.path, ours.path, in: sandbox.root)
+        for message in ["Two", "Three"] {
+            try git("commit", "--quiet", "--allow-empty", "-m", message, in: upstream)
+        }
+        try git("tag", "99.0.0", in: upstream)
+        upstreamCommits[name] = try git("rev-parse", "HEAD", in: upstream)
+        // A branch with the release's name, at another commit.
+        try git("checkout", "--quiet", "-b", "99.0.0", "HEAD~1", in: upstream)
+        try git("commit", "--quiet", "--allow-empty", "-m", "Not the release", in: upstream)
+    }
+
+    // The real script, with every repository it names replaced by these.
+    let result = try run(
+        [repositoryRoot.appending(path: "Scripts/sync-upstream-sources.zsh").path,
+         "--handbrake-version", "99.0.0", "--libdvdcss-version", "99.0.0",
+         "--output-file", sandbox.root.appending(path: "source.env").path],
+        in: sandbox.root,
+        environment: [
+            "SWIFTRIP_AUTOMATION_TOKEN": "fake",
+            "SWIFTRIP_HANDBRAKE_UPSTREAM_REPOSITORY_URL": sandbox.root.appending(path: "HandBrake").path,
+            "SWIFTRIP_HANDBRAKE_REPOSITORY_URL": sandbox.root.appending(path: "SwiftRip-HandBrake.git").path,
+            "SWIFTRIP_LIBDVDCSS_REPOSITORY_URL": sandbox.root.appending(path: "SwiftRip-libdvdcss.git").path,
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "url.file://\(sandbox.root.appending(path: "libdvdcss").path).insteadOf",
+            "GIT_CONFIG_VALUE_0": "https://code.videolan.org/videolan/libdvdcss.git",
+        ])
+    expect(result.status == 0, "both source tags are created", result)
+    let handbrake = sandbox.root.appending(path: "SwiftRip-HandBrake.git")
+    let parent = try git("rev-parse", "swiftrip-handbrake-99.0.0^", in: handbrake)
+    let patched = try git("show", "swiftrip-handbrake-99.0.0:\(patch)", in: handbrake)
+    expect(parent == upstreamCommits["HandBrake"], "the HandBrake patch sits on the upstream release", result)
+    expect(patched == define + #""@executable_path/../Frameworks/libdvdcss.2.dylib""#, "the patch is applied", result)
+    let libdvdcss = try git("rev-parse", "swiftrip-libdvdcss-99.0.0", in: sandbox.root.appending(path: "SwiftRip-libdvdcss.git"))
+    expect(libdvdcss == upstreamCommits["libdvdcss"], "libdvdcss is the unchanged upstream release", result)
 }
 
 print("Publisher tests passed.")
