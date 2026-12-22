@@ -495,6 +495,17 @@ try test("repository validation reads committed files") { sandbox in
     expect(result.status != 0 && result.output.contains("trailing whitespace"), "a committed trailing space is found", result)
 }
 
+try test("repository validation finds committed files that Git ignores") { sandbox in
+    for path in ["PreparedToolUpdate/Packages/candidate.tar.gz", "Notes/.DS_Store"] {
+        try write("generated", to: sandbox.work.appending(path: path))
+        try git("add", "--force", path, in: sandbox.work)
+        try git("commit", "--quiet", "-m", "Add a generated file", in: sandbox.work)
+        let result = try run(["Scripts/validate-repo.zsh"], in: sandbox.work)
+        expect(result.status != 0 && result.output.contains(path), "\(path) is found", result)
+        try git("reset", "--quiet", "--hard", "HEAD~1", in: sandbox.work)
+    }
+}
+
 try test("a publish whose response is lost is verified and completed") { sandbox in
     try sandbox.set("lose-response")
     let result = try sandbox.publish()
