@@ -27,8 +27,8 @@ Swift can run, and SwiftRip's source offer links to `build-libdvdcss.zsh` and
 
 - Minimum macOS: 27.0, set once as `minimumMacOS` in
   `Scripts/Sources/ToolScripts/Settings.swift` and applied to HandBrakeCLI, its
-  bundled libraries, and libdvdcss. A package without `-macos-` in its name predates
-  this minimum. `Scripts/Package.swift` names the same minimum for the scripts
+  bundled libraries, and libdvdcss. Packages published before September 26, 2026
+  predate it. `Scripts/Package.swift` names the same minimum for the scripts
   themselves; change both together.
 - Architecture: arm64 only, set once as `architecture` in `Settings.swift`.
 - Swift language mode: 6, for the package in `Scripts/`. The native tools have no
