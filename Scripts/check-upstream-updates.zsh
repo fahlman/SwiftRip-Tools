@@ -11,20 +11,24 @@ ISSUE_BODY_PATH="${RUNNER_TEMP:-/tmp}/swiftriptools-upstream-update.md"
 # shellcheck source=/dev/null
 source "$COMMON_SCRIPT"
 
-read_assignment() {
+# Prints the version a build script pins. One that is not a plain version stops the
+# check, which could not tell whether an update is newer.
+read_pinned_version() {
     local file_path="$1"
     local variable_name="$2"
     local value
 
     value="$(/usr/bin/awk -F'"' -v name="$variable_name" '$0 ~ "^" name "=" { print $2; exit }' "$file_path")"
-    if [[ -z "$value" ]]; then
-        echo "ERROR: Could not read $variable_name from $file_path" >&2
+    if [[ ! "$value" =~ '^[0-9]+(\.[0-9]+){1,3}$' ]]; then
+        echo "ERROR: $variable_name in $file_path is not a version: \"$value\"" >&2
         exit 1
     fi
 
     print -r -- "$value"
 }
 
+# Prints the newest of these versions. Anything else, such as a release candidate,
+# is ignored, and having no version at all is an error.
 version_latest() {
     /usr/bin/python3 - "$@" <<'PY'
 import re
@@ -32,7 +36,7 @@ import sys
 
 versions = []
 for raw in sys.argv[1:]:
-    match = re.search(r"([0-9]+(?:\.[0-9]+){1,3})", raw)
+    match = re.fullmatch(r"v?([0-9]+(?:\.[0-9]+){1,3})", raw)
     if match:
         versions.append(match.group(1))
 
@@ -70,17 +74,23 @@ fi
 
 echo "Checking pinned upstream tool versions..."
 
-current_handbrake_version="$(read_assignment "$HANDBRAKE_SCRIPT" "HANDBRAKE_VERSION")"
-current_libdvdcss_version="$(read_assignment "$LIBDVDCSS_SCRIPT" "LIBDVDCSS_VERSION")"
+current_handbrake_version="$(read_pinned_version "$HANDBRAKE_SCRIPT" "HANDBRAKE_VERSION")"
+current_libdvdcss_version="$(read_pinned_version "$LIBDVDCSS_SCRIPT" "LIBDVDCSS_VERSION")"
 
 handbrake_json="$(curl "${github_api_curl_args[@]}" "https://api.github.com/repos/HandBrake/HandBrake/releases/latest")"
-latest_handbrake_version="$(/usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"].lstrip("v"))' <<< "$handbrake_json")"
+handbrake_tag="$(/usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])' <<< "$handbrake_json")"
+latest_handbrake_version="$(version_latest "$handbrake_tag")"
 
 libdvdcss_tags="$(
-    videolan_git_retry ls-remote --tags https://code.videolan.org/videolan/libdvdcss.git \
-        | /usr/bin/awk -F/ '/refs\/tags\// && $0 !~ /\^\{\}$/ { print $NF }'
+    videolan_git_retry ls-remote --tags --refs https://code.videolan.org/videolan/libdvdcss.git \
+        | /usr/bin/awk 'sub("^refs/tags/", "", $2) { print $2 }'
 )"
 latest_libdvdcss_version="$(version_latest ${(f)libdvdcss_tags})"
+
+# An update rebuilds both tools, so one must not go back while the other goes
+# forward, as when upstream withdraws a release.
+latest_handbrake_version="$(version_latest "$current_handbrake_version" "$latest_handbrake_version")"
+latest_libdvdcss_version="$(version_latest "$current_libdvdcss_version" "$latest_libdvdcss_version")"
 
 handbrake_update="false"
 libdvdcss_update="false"

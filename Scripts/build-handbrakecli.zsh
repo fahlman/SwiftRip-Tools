@@ -127,11 +127,8 @@ echo "Runtime library check:"
 otool -L "$ARTIFACTS_DIR/HandBrakeCLI"
 
 echo ""
-echo "Checking for accidental package-manager runtime dependencies..."
-if otool -L "$ARTIFACTS_DIR/HandBrakeCLI" | grep -Eq "(/opt/local|/opt/homebrew|/usr/local)"; then
-    echo "ERROR: HandBrakeCLI links against package-manager libraries."
-    exit 1
-fi
+echo "Checking that it loads only macOS libraries..."
+require_system_libraries "$ARTIFACTS_DIR/HandBrakeCLI"
 
 if ! grep -aFq "@executable_path/../Frameworks/libdvdcss.2.dylib" "$ARTIFACTS_DIR/HandBrakeCLI"; then
     echo "ERROR: HandBrakeCLI does not contain the app Frameworks libdvdcss loader path."
@@ -143,6 +140,6 @@ if grep -aFq "/usr/local/lib/libdvdcss.2.dylib" "$ARTIFACTS_DIR/HandBrakeCLI"; t
     exit 1
 fi
 
-echo "No package-manager runtime dependencies found."
+echo "It loads only macOS libraries."
 echo ""
 echo "HandBrakeCLI build complete."

@@ -37,24 +37,28 @@ echo "Root:      $ROOT_DIR"
 echo "Artifacts: $ARTIFACTS_DIR"
 echo "Arch:      $TOOLS_ARCH"
 
-if [[ "$FORCE_BUILD" -eq 0 ]] && SWIFTRIP_TOOLS_ARCH="$TOOLS_ARCH" "$SCRIPTS_DIR/verify-swiftrip-tools.zsh"; then
-    echo ""
-    echo "Existing SwiftRip-Tools artifacts are ready."
-    exit 0
-fi
-
+# Existing artifacts do not say which package they came from, so restore the pinned
+# one every time. A package that is already downloaded is not downloaded again.
 if [[ "$FORCE_BUILD" -eq 0 ]]; then
     echo ""
     echo "Fetching SwiftRip-Tools artifacts..."
-    if SWIFTRIP_TOOLS_ARCH="$TOOLS_ARCH" "$SCRIPTS_DIR/fetch-swiftrip-tools.zsh"; then
+    fetch_status=0
+    SWIFTRIP_TOOLS_ARCH="$TOOLS_ARCH" "$SCRIPTS_DIR/fetch-swiftrip-tools.zsh" || fetch_status=$?
+    if (( fetch_status == 0 )); then
         echo ""
         echo "Fetched SwiftRip-Tools artifacts are ready."
         exit 0
     fi
-fi
+    if (( fetch_status != PACKAGE_UNAVAILABLE_STATUS )); then
+        echo "" >&2
+        echo "ERROR: The pinned package could not be restored. Existing artifacts are unchanged." >&2
+        echo "To build from source instead, run: $0 --force" >&2
+        exit "$fetch_status"
+    fi
 
-echo ""
-echo "Fetch unavailable; building SwiftRip-Tools artifacts locally."
+    echo ""
+    echo "Fetch unavailable; building SwiftRip-Tools artifacts locally."
+fi
 
 echo ""
 echo "Building SwiftRip-Tools artifacts..."

@@ -12,6 +12,10 @@ swiftrip_tools_package_version() {
     print -r -- "handbrake-${handbrake_version}-libdvdcss-${libdvdcss_version}-macos-${SWIFTRIP_TOOLS_MIN_MACOS}"
 }
 
+# How fetch-swiftrip-tools.zsh exits when the pinned package could not be downloaded.
+# Any other failure means that a package is there but cannot be trusted or used.
+PACKAGE_UNAVAILABLE_STATUS=69
+
 require_command() {
     local command_name="$1"
 
@@ -130,6 +134,46 @@ require_value() {
 
     if [[ -z "$value" ]]; then
         echo "ERROR: Missing required value: $name" >&2
+        exit 1
+    fi
+}
+
+# SwiftRip ships only these two binaries, so each may load nothing but what macOS
+# provides. HandBrakeCLI loads libdvdcss by path at run time, not by linking to it.
+require_system_libraries() {
+    local binary_path="$1"
+    local entries
+    local entry
+    local library
+    local -a unexpected
+
+    # One line for each library the binary names: the kind of entry, then the path.
+    # LC_ID_DYLIB is a dynamic library's own name. Every other kind loads a library.
+    entries="$(/usr/bin/otool -l "$binary_path" | /usr/bin/awk '
+        $1 == "cmd" { kind = $2 }
+        $1 == "name" && kind ~ /_DYLIB$/ {
+            sub(/^ *name /, ""); sub(/ \(offset [0-9]+\)$/, ""); print kind, $0
+        }')"
+    require_value "libraries ${binary_path:t} loads" "$entries"
+
+    for entry in "${(f)entries}"; do
+        library="${entry#* }"
+        case "$library" in
+            */../*|*/..)
+                # It could lead out of the folders below.
+                ;;
+            /usr/lib/*|/System/Library/*)
+                continue
+                ;;
+            @rpath/libdvdcss.2.dylib)
+                if [[ "$entry" == "LC_ID_DYLIB "* ]]; then continue; fi
+                ;;
+        esac
+        unexpected+=("$library")
+    done
+    if (( ${#unexpected} )); then
+        echo "ERROR: ${binary_path:t} loads libraries that macOS does not provide:" >&2
+        print -rl -- "${unexpected[@]}" >&2
         exit 1
     fi
 }

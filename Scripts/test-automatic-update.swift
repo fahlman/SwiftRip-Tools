@@ -1,7 +1,7 @@
-// Tests how automatic-upstream-update.zsh commits, releases, and pushes, and that
-// it, prepare-tool-update.zsh and publish-swiftrip-tools.zsh stop when they must.
-// The real scripts run in a throwaway copy of the repository, with a local bare
-// repository as origin and a fake `gh`. Nothing is published.
+// Tests the scripts that find, prepare, publish, and restore the tools: what they do
+// when all goes well, and that they stop when they must. The real scripts run in a
+// throwaway copy of the repository, with local repositories, a fake `gh`, and
+// stand-ins for downloads and the build. Nothing is published.
 //
 // Run: swift -swift-version 6 Scripts/test-automatic-update.swift
 
@@ -179,7 +179,10 @@ func run(_ arguments: [String], in directory: URL, environment: [String: String]
     process.executableURL = URL(filePath: "/usr/bin/env")
     process.arguments = arguments
     process.currentDirectoryURL = directory
-    var merged = ProcessInfo.processInfo.environment
+    // The scripts read SWIFTRIP_* settings, which could name a real repository, so
+    // none is inherited. Git may use only local repositories.
+    var merged = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("SWIFTRIP_") }
+    merged["GIT_ALLOW_PROTOCOL"] = "file"
     merged["GIT_CONFIG_GLOBAL"] = "/dev/null"
     merged["GIT_AUTHOR_NAME"] = "Test"
     merged["GIT_AUTHOR_EMAIL"] = "test@example.invalid"
@@ -317,6 +320,61 @@ func expectStopped(_ sandbox: Sandbox, _ result: Result, head: String) throws {
     expect(!sandbox.dispatched, "nothing is sent to SwiftRip", result)
 }
 
+try test("the update check never offers an older or unreadable version") { sandbox in
+    let upstream = sandbox.root.appending(path: "libdvdcss")
+    try FileManager.default.createDirectory(at: upstream, withIntermediateDirectories: true)
+    try git("init", "--quiet", "--initial-branch=main", in: upstream)
+    try git("commit", "--quiet", "--allow-empty", "-m", "Release", in: upstream)
+    for tag in ["0.0.1", "99.0.0", "100.0.0-rc1", "preview/101.0.0"] { try git("tag", tag, in: upstream) }
+
+    func check(handbrakeTag: String) throws -> (result: Result, outputs: String) {
+        try write("#!/bin/zsh\nprint -r -- '{\"tag_name\":\"\(handbrakeTag)\"}'", to: sandbox.fake.appending(path: "curl"), executable: true)
+        let outputs = sandbox.root.appending(path: "outputs-\(UUID().uuidString)")
+        let result = try run(["Scripts/check-upstream-updates.zsh"], in: sandbox.work, environment: [
+            "PATH": sandbox.fake.path + ":" + (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"),
+            "FAKE_GH": sandbox.fake.path,
+            "RUNNER_TEMP": sandbox.root.path,
+            "GITHUB_OUTPUT": outputs.path,
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "url.file://\(upstream.path).insteadOf",
+            "GIT_CONFIG_VALUE_0": "https://code.videolan.org/videolan/libdvdcss.git",
+        ])
+        return (result, (try? String(contentsOf: outputs, encoding: .utf8)) ?? "")
+    }
+    func output(_ name: String, in outputs: String) -> Substring? {
+        outputs.split(separator: "\n").first { $0.hasPrefix("\(name)=") }?.dropFirst(name.count + 1)
+    }
+
+    let withdrawn = try check(handbrakeTag: "0.0.1")
+    expect(withdrawn.result.status == 0 && output("update_available", in: withdrawn.outputs) == "true",
+           "a newer libdvdcss is offered", withdrawn.result)
+    expect(output("latest_libdvdcss_version", in: withdrawn.outputs) == "99.0.0", "only a release tag counts", withdrawn.result)
+    let pinned = output("current_handbrake_version", in: withdrawn.outputs)
+    expect(pinned != nil && output("latest_handbrake_version", in: withdrawn.outputs) == pinned,
+           "HandBrake stays at its pin", withdrawn.result)
+    let newer = try check(handbrakeTag: "v99.0.0")
+    expect(output("latest_handbrake_version", in: newer.outputs) == "99.0.0", "a newer HandBrake is offered", newer.result)
+    let unreadable = try check(handbrakeTag: "nightly")
+    expect(unreadable.result.status != 0 && unreadable.outputs.isEmpty, "an unreadable version stops the check", unreadable.result)
+
+    // An unreadable pin stops the check even when the other tool has an update.
+    for (script, name, handbrakeTag) in [("build-handbrakecli.zsh", "HANDBRAKE_VERSION", "0.0.1"),
+                                         ("build-libdvdcss.zsh", "LIBDVDCSS_VERSION", "99.0.0")] {
+        let file = sandbox.work.appending(path: "Scripts/\(script)")
+        let original = try String(contentsOf: file, encoding: .utf8)
+        let broken = original.replacing("\n\(name)=\"", with: "\n\(name)=\"nightly-")
+        try broken.write(to: file, atomically: false, encoding: .utf8)
+        let result = try check(handbrakeTag: handbrakeTag)
+        expect(broken != original && result.result.status != 0 && result.outputs.isEmpty,
+               "an unreadable \(name) stops the check", result.result)
+        try original.write(to: file, atomically: false, encoding: .utf8)
+    }
+
+    for tag in ["0.0.1", "99.0.0"] { try git("tag", "--delete", tag, in: upstream) }
+    let none = try check(handbrakeTag: "v99.0.0")
+    expect(none.result.status != 0 && none.outputs.isEmpty, "no libdvdcss release stops the check", none.result)
+}
+
 try test("the release, branch, and notification share one recorded commit") { sandbox in
     let original = try sandbox.file("SOURCE_OFFER.md", at: "main")
     let result = try sandbox.publish()
@@ -419,12 +477,78 @@ try test("another published release for the tag is not mistaken for this one") {
     expect(result.output.contains("This run created release ID 101"), "this run's release is identified", result)
 }
 
+try test("preparing never replaces a folder it did not make") { sandbox in
+    // The real script, with the build replaced and the sandbox as every source.
+    try FileManager.default.removeItem(at: sandbox.work.appending(path: "Scripts/prepare-tool-update.zsh"))
+    try FileManager.default.copyItem(
+        at: repositoryRoot.appending(path: "Scripts/prepare-tool-update.zsh"),
+        to: sandbox.work.appending(path: "Scripts/prepare-tool-update.zsh"))
+    try write("#!/bin/zsh\necho stand-in build\nexit 1", to: sandbox.work.appending(path: "Scripts/build-swiftrip-tools.zsh"), executable: true)
+    for tag in ["99.0.0", "swiftrip-handbrake-99.0.0", "swiftrip-libdvdcss-9.9.9"] {
+        try git("tag", tag, "main", in: sandbox.origin)
+    }
+    func prepare(into folder: String, environment: [String: String] = [:]) throws -> Result {
+        try run(
+            ["Scripts/prepare-tool-update.zsh", "--handbrake-version", "99.0.0", "--libdvdcss-version", "9.9.9",
+             "--output-dir", folder],
+            in: sandbox.work,
+            environment: [
+                "SWIFTRIP_HANDBRAKE_UPSTREAM_REPOSITORY_URL": sandbox.origin.path,
+                "SWIFTRIP_HANDBRAKE_REPOSITORY_URL": sandbox.origin.path,
+                "SWIFTRIP_LIBDVDCSS_REPOSITORY_URL": sandbox.origin.path,
+            ].merging(environment) { _, new in new }
+        )
+    }
+
+    let document = sandbox.root.appending(path: "Documents/letter.txt")
+    try write("letter", to: document)
+    let refused = try prepare(into: document.deletingLastPathComponent().path)
+    expect(FileManager.default.fileExists(atPath: document.path), "the folder is untouched", refused)
+    expect(refused.status != 0 && refused.output.contains("already exists"), "preparing stops", refused)
+
+    // A folder that appears while the tags are looked up is somebody else's too.
+    let late = sandbox.root.appending(path: "Late/letter.txt")
+    let tools = sandbox.root.appending(path: "tools")
+    try write("""
+        #!/bin/zsh
+        mkdir -p "${LATE_FILE:h}" && print -r -- letter > "$LATE_FILE"
+        exec /usr/bin/git "$@"
+        """, to: tools.appending(path: "git"), executable: true)
+    let interrupted = try prepare(into: late.deletingLastPathComponent().path, environment: [
+        "PATH": tools.path + ":" + (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"),
+        "LATE_FILE": late.path,
+    ])
+    expect((try? String(contentsOf: late, encoding: .utf8)) == "letter\n", "the late folder is untouched", interrupted)
+    expect(interrupted.status != 0 && interrupted.output.contains("could not be made"), "preparing stops at the late folder", interrupted)
+    expect(!interrupted.output.contains("stand-in build"), "nothing is built", interrupted)
+
+    let fresh = try prepare(into: sandbox.root.appending(path: "New/Output").path)
+    expect(fresh.output.contains("stand-in build"), "preparing makes a new folder and its parent", fresh)
+
+    // Its own folder is replaced, as each run always has.
+    let earlier = sandbox.work.appending(path: "PreparedToolUpdate/earlier.txt")
+    try write("earlier", to: earlier)
+    let replaced = try prepare(into: "PreparedToolUpdate")
+    expect(replaced.output.contains("stand-in build"), "preparing reaches the build", replaced)
+    expect(!FileManager.default.fileExists(atPath: earlier.path), "the earlier output is gone", replaced)
+}
+
 try test("a failed lookup is not treated as absence") { sandbox in
     try sandbox.set("fail-lookup")
     let head = try sandbox.head()
     let result = try sandbox.publish()
     try expectStopped(sandbox, result, head: head)
     expect(sandbox.uploads == 0, "nothing is uploaded", result)
+}
+
+try test("repository validation reads committed files") { sandbox in
+    let clean = try run(["Scripts/validate-repo.zsh"], in: sandbox.work)
+    expect(clean.status == 0, "the repository is valid", clean)
+    let notes = sandbox.work.appending(path: "Notes/ArtifactLayout.md")
+    try write(try String(contentsOf: notes, encoding: .utf8) + "A line that ends with a space ", to: notes)
+    try git("commit", "--quiet", "--all", "-m", "Add a line", in: sandbox.work)
+    let result = try run(["Scripts/validate-repo.zsh"], in: sandbox.work)
+    expect(result.status != 0 && result.output.contains("trailing whitespace"), "a committed trailing space is found", result)
 }
 
 try test("a publish whose response is lost is verified and completed") { sandbox in
@@ -556,6 +680,52 @@ try test("a branch push whose response is lost is recognized") { sandbox in
     expect(tagged == head, "the branch holds the tagged commit", result)
 }
 
+try test("restoring the tools never loses or replaces them with the wrong ones") { sandbox in
+    // A build that would succeed, and leaves a mark.
+    let built = sandbox.root.appending(path: "built")
+    try write("#!/bin/zsh\ntouch '\(built.path)'", to: sandbox.work.appending(path: "Scripts/build-swiftrip-tools.zsh"), executable: true)
+    let verifier = sandbox.work.appending(path: "Scripts/verify-swiftrip-tools.zsh")
+    try write("#!/bin/zsh", to: verifier, executable: true)
+    // Artifacts of an older package, which verify.
+    let artifacts = sandbox.work.appending(path: "Artifacts")
+    let tool = artifacts.appending(path: "macos-arm64/HandBrakeCLI")
+    try write("old", to: tool)
+
+    let pinned = sandbox.root.appending(path: "pinned.tar.gz")
+    try write("new", to: sandbox.root.appending(path: "macos-arm64/HandBrakeCLI"))
+    let tar = try run(["tar", "-czf", pinned.path, "macos-arm64"], in: sandbox.root)
+    expect(tar.status == 0, "the package is made", tar)
+    let sha = try run(["shasum", "-a", "256", pinned.path], in: sandbox.root).output.prefix(64)
+    try write(#"{"version":"new","artifactName":"fake.tar.gz","url":"https://example.invalid/fake.tar.gz","sha256":"\#(sha)"}"#,
+              to: sandbox.work.appending(path: "Manifest/swiftrip-tools.json"))
+    let package = sandbox.work.appending(path: "Packages/fake.tar.gz")
+
+    /// Runs bootstrap with a download that ends as `download` says, and checks which
+    /// tools are left and whether it built any.
+    func bootstrap(_ message: String, download: String = "exit 1", succeeds: Bool, leaves contents: String, builds: Bool = false) throws {
+        try write("#!/bin/zsh\nwhile [[ $1 != -o ]]; do shift; done\n\(download)", to: sandbox.fake.appending(path: "curl"), executable: true)
+        try? FileManager.default.removeItem(at: built)
+        let result = try run(["Scripts/bootstrap-tools.zsh"], in: sandbox.work, environment: [
+            "PATH": sandbox.fake.path + ":" + (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"),
+            "FAKE_GH": sandbox.fake.path,
+        ])
+        expect((result.status == 0) == succeeds, message, result)
+        expect(FileManager.default.fileExists(atPath: built.path) == builds, "\(message): \(builds ? "it builds" : "nothing is built")", result)
+        expect(try String(contentsOf: tool, encoding: .utf8) == contents + "\n", "\(message): the \(contents) tools are there", result)
+        expect(try FileManager.default.contentsOfDirectory(atPath: artifacts.path) == ["macos-arm64"], "\(message): nothing else is left", result)
+    }
+    try bootstrap("a dropped download is unavailable", download: "head -c 20 '\(pinned.path)' > \"$2\"\nexit 18",
+                  succeeds: true, leaves: "old", builds: true)
+    try bootstrap("a wrong download stops", download: "print wrong > \"$2\"", succeeds: false, leaves: "old")
+    try write("#!/bin/zsh\nexit 1", to: verifier, executable: true)
+    try bootstrap("a package that fails verification stops", download: "cp '\(pinned.path)' \"$2\"", succeeds: false, leaves: "old")
+    try write("#!/bin/zsh", to: verifier, executable: true)
+    try bootstrap("the pinned package is restored", succeeds: true, leaves: "new")
+    try write("suspect", to: package)
+    try bootstrap("a wrong local package stops", succeeds: false, leaves: "new")
+    expect(try String(contentsOf: package, encoding: .utf8) == "suspect\n", "the wrong local package is kept", Result(status: 0, output: ""))
+}
+
 try test("an existing release tag is never reused") { sandbox in
     try git("tag", releaseTag, "main", in: sandbox.origin)
     let head = try sandbox.head()
@@ -620,6 +790,54 @@ for mismatched in ["HandBrake", "libdvdcss"] {
         expect(result.status != 0 && result.output.contains("\(mismatched) source tag does not match"), "preparing fails", result)
         expect(!FileManager.default.fileExists(atPath: sandbox.work.appending(path: "Scripts/built").path), "nothing is built", result)
     }
+}
+
+try test("source tags reach repositories that lack the newer history") { sandbox in
+    let patch = "contrib/libdvdread/A03-macOS-hardened-runtime-dlopen.patch"
+    let define = "+  #define CSS_USR_LOCAL_LIB "
+    var upstreamCommits: [String: String] = [:]
+    // Each SwiftRip repository holds only the first of its upstream's three commits.
+    for name in ["HandBrake", "libdvdcss"] {
+        let upstream = sandbox.root.appending(path: name)
+        let ours = sandbox.root.appending(path: "SwiftRip-\(name).git")
+        try write(define + #""/usr/local/lib/libdvdcss.2.dylib""#, to: upstream.appending(path: patch))
+        try git("init", "--quiet", "--initial-branch=main", in: upstream)
+        try git("add", "--all", in: upstream)
+        try git("commit", "--quiet", "-m", "One", in: upstream)
+        try git("clone", "--quiet", "--bare", upstream.path, ours.path, in: sandbox.root)
+        for message in ["Two", "Three"] {
+            try git("commit", "--quiet", "--allow-empty", "-m", message, in: upstream)
+        }
+        try git("tag", "99.0.0", in: upstream)
+        upstreamCommits[name] = try git("rev-parse", "HEAD", in: upstream)
+        // A branch with the release's name, at another commit.
+        try git("checkout", "--quiet", "-b", "99.0.0", "HEAD~1", in: upstream)
+        try git("commit", "--quiet", "--allow-empty", "-m", "Not the release", in: upstream)
+    }
+
+    // The real script, with every repository it names replaced by these.
+    let result = try run(
+        [repositoryRoot.appending(path: "Scripts/sync-upstream-sources.zsh").path,
+         "--handbrake-version", "99.0.0", "--libdvdcss-version", "99.0.0",
+         "--output-file", sandbox.root.appending(path: "source.env").path],
+        in: sandbox.root,
+        environment: [
+            "SWIFTRIP_AUTOMATION_TOKEN": "fake",
+            "SWIFTRIP_HANDBRAKE_UPSTREAM_REPOSITORY_URL": sandbox.root.appending(path: "HandBrake").path,
+            "SWIFTRIP_HANDBRAKE_REPOSITORY_URL": sandbox.root.appending(path: "SwiftRip-HandBrake.git").path,
+            "SWIFTRIP_LIBDVDCSS_REPOSITORY_URL": sandbox.root.appending(path: "SwiftRip-libdvdcss.git").path,
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "url.file://\(sandbox.root.appending(path: "libdvdcss").path).insteadOf",
+            "GIT_CONFIG_VALUE_0": "https://code.videolan.org/videolan/libdvdcss.git",
+        ])
+    expect(result.status == 0, "both source tags are created", result)
+    let handbrake = sandbox.root.appending(path: "SwiftRip-HandBrake.git")
+    let parent = try git("rev-parse", "swiftrip-handbrake-99.0.0^", in: handbrake)
+    let patched = try git("show", "swiftrip-handbrake-99.0.0:\(patch)", in: handbrake)
+    expect(parent == upstreamCommits["HandBrake"], "the HandBrake patch sits on the upstream release", result)
+    expect(patched == define + #""@executable_path/../Frameworks/libdvdcss.2.dylib""#, "the patch is applied", result)
+    let libdvdcss = try git("rev-parse", "swiftrip-libdvdcss-99.0.0", in: sandbox.root.appending(path: "SwiftRip-libdvdcss.git"))
+    expect(libdvdcss == upstreamCommits["libdvdcss"], "libdvdcss is the unchanged upstream release", result)
 }
 
 print("Publisher tests passed.")
