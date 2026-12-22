@@ -66,7 +66,7 @@ Scripts/publish-swiftrip-tools.zsh
 
 The releases below were published before Intel builds were retired. Their packages, Intel and Apple silicon, stay available unchanged. Rebuild a package from the commit listed for its release, not from the release tag. That commit first recorded the package's SHA-256 in `Manifest/`, and its build scripts pin the sources listed. For the Intel package, run `Scripts/bootstrap-tools.zsh --force --arch x86_64` there.
 
-Later releases have `-macos-` in their names. Rebuild each of those from its own release tag, which marks the commit that pins its sources.
+For a later release, check its release tag first. At that commit, `Manifest/swiftrip-tools.json` must have the SHA-256 of the package you have, and the build scripts must pin the versions in its name. `Scripts/publish-swiftrip-tools.zsh` makes sure of both for every release it publishes. If either differs, don't rebuild from the tag. Use the verified commit listed for that release here; a release published any other way needs such an entry.
 
 - `handbrake-1.11.2-libdvdcss-1.6.0`
   - **Rebuild from:** `75e00ec5bc50c790122712f8e41ee03552718ffc`.
