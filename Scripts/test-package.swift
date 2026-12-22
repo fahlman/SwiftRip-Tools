@@ -10,6 +10,7 @@ let scripts = URL(filePath: #filePath).deletingLastPathComponent()
 let root = FileManager.default.temporaryDirectory.appending(path: "package-test-\(UUID().uuidString)")
 let artifacts = root.appending(path: "Artifacts/macos-arm64")
 let package = root.appending(path: "Packages/fake.tar.gz")
+let tools = root.appending(path: "tools")
 let names = ["HandBrakeCLI", "libdvdcss.2.dylib"]
 
 func run(_ arguments: String...) throws -> (status: Int32, output: String) {
@@ -17,6 +18,11 @@ func run(_ arguments: String...) throws -> (status: Int32, output: String) {
     let pipe = Pipe()
     process.executableURL = URL(filePath: "/usr/bin/env")
     process.arguments = arguments
+    // The scripts read SWIFTRIP_* settings, which could name another package, so none
+    // is inherited. A gzip that fails stands in for one a developer has installed.
+    var environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("SWIFTRIP_") }
+    environment["PATH"] = tools.path + ":" + (environment["PATH"] ?? "/usr/bin:/bin")
+    process.environment = environment
     process.standardOutput = pipe
     process.standardError = pipe
     try process.run()
@@ -29,6 +35,13 @@ func expect(_ condition: Bool, _ message: String, _ output: String) {
     guard !condition else { return }
     print("FAIL: \(message)\n\(output)")
     exit(1)
+}
+
+/// The owner and group recorded for each file in an archive.
+func owners(in archive: URL) throws -> [String] {
+    let listing = try run("/usr/bin/tar", "-tvf", archive.path)
+    expect(listing.status == 0, "the archive can be listed", listing.output)
+    return listing.output.split(separator: "\n").map { $0.split(separator: " ")[2...3].joined(separator: " ") }
 }
 
 /// Packages the two files as if they had been built at `date` with `permissions`.
@@ -44,27 +57,36 @@ func makePackage(builtAt date: Date, permissions: Int) throws -> Data {
 }
 
 defer { try? FileManager.default.removeItem(at: root) }
-for folder in [artifacts, root.appending(path: "Scripts/lib"), root.appending(path: "Manifest")] {
+for folder in [artifacts, tools, root.appending(path: "Scripts/lib"), root.appending(path: "Manifest")] {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 }
 for script in ["package-swiftrip-tools.zsh", "lib/common.zsh"] {
     try FileManager.default.copyItem(at: scripts.appending(path: script), to: root.appending(path: "Scripts/\(script)"))
 }
-let verifier = root.appending(path: "Scripts/verify-swiftrip-tools.zsh")
-try Data("#!/bin/zsh\n".utf8).write(to: verifier)
-try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: verifier.path)
+for (path, script) in [("Scripts/verify-swiftrip-tools.zsh", "#!/bin/zsh\n"), ("tools/gzip", "#!/bin/zsh\nexit 1\n")] {
+    let file = root.appending(path: path)
+    try Data(script.utf8).write(to: file)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+}
 try Data(#"{"version":"fake","artifactName":"fake.tar.gz","sha256":"0"}"#.utf8)
     .write(to: root.appending(path: "Manifest/swiftrip-tools.json"))
 
 let first = try makePackage(builtAt: Date(timeIntervalSince1970: 1_600_000_000.5), permissions: 0o755)
 let second = try makePackage(builtAt: Date(timeIntervalSince1970: 1_700_000_000), permissions: 0o700)
-let listing = try run("tar", "-tvzf", package.path).output
+let listing = try run("/usr/bin/tar", "-tvf", package.path).output
 expect(first == second, "the same files make the same package", listing)
-expect(!listing.contains(NSUserName()), "the package does not name the account that built it", listing)
+expect(try owners(in: package) == ["root wheel", "root wheel"], "the package names no account from this Mac", listing)
+
+// The same files under another owner, whose name is also in their path.
+let other = root.appending(path: "other.tar")
+let archived = try run("/usr/bin/tar", "-cf", other.path, "--uname", "mac", "--gname", "staff",
+                       "-C", root.appending(path: "Artifacts").path, "macos-arm64/HandBrakeCLI", "macos-arm64/libdvdcss.2.dylib")
+expect(archived.status == 0, "another archive can be made", archived.output)
+expect(try owners(in: other) == ["mac staff", "mac staff"], "the check reads the owner, not the path", archived.output)
 
 let unpacked = root.appending(path: "Unpacked")
 try FileManager.default.createDirectory(at: unpacked, withIntermediateDirectories: true)
-let extraction = try run("tar", "-xzf", package.path, "-C", unpacked.path)
+let extraction = try run("/usr/bin/tar", "-xzf", package.path, "-C", unpacked.path)
 expect(extraction.status == 0, "the package unpacks", extraction.output)
 for name in names {
     let file = unpacked.appending(path: "macos-arm64/\(name)")

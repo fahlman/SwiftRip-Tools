@@ -71,7 +71,7 @@ COPYFILE_DISABLE=1 /usr/bin/tar -cf "$TAR_PATH" \
     -C "$STAGING_DIR" \
     "macos-$TOOLS_ARCH/HandBrakeCLI" \
     "macos-$TOOLS_ARCH/libdvdcss.2.dylib"
-gzip -n "$TAR_PATH"
+/usr/bin/gzip -n "$TAR_PATH"
 
 ACTUAL_SHA256="$(sha256_file "$PACKAGE_PATH")"
 
