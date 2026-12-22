@@ -84,6 +84,51 @@ videolan_git_retry() {
     return 1
 }
 
+# Puts exactly the pinned commit in source_dir. A copy that is already there is used
+# again, unless files in it were changed or added: the build would not match its
+# recorded source. A build itself changes and adds none. Finder's files are harmless.
+prepare_pinned_source() {
+    local label="$1"
+    local source_dir="$2"
+    local repository_url="$3"
+    local tag="$4"
+    local commit="$5"
+    local actual_commit
+    local changes
+
+    if [[ -d "$source_dir/.git" ]]; then
+        echo "Using existing source: $source_dir"
+        changes="$(git -C "$source_dir" status --porcelain --untracked-files=all -- . ':(exclude,glob)**/.DS_Store')"
+        if [[ -n "$changes" ]]; then
+            echo "ERROR: These $label source files were changed or added. Move the folder away to build the pinned source:" >&2
+            echo "$source_dir" >&2
+            echo "$changes" >&2
+            exit 1
+        fi
+        actual_commit="$(git -C "$source_dir" rev-parse HEAD)"
+        if [[ "$actual_commit" != "$commit" ]]; then
+            echo "Existing $label source is not the pinned SwiftRip revision; refreshing..."
+            rm -rf "$source_dir"
+        fi
+    elif [[ -e "$source_dir" ]]; then
+        echo "Removing non-Git $label source directory: $source_dir"
+        rm -rf "$source_dir"
+    fi
+
+    if [[ ! -d "$source_dir/.git" ]]; then
+        echo "Cloning SwiftRip $label source..."
+        git clone --depth 1 --branch "$tag" "$repository_url" "$source_dir"
+    fi
+
+    actual_commit="$(git -C "$source_dir" rev-parse HEAD)"
+    if [[ "$actual_commit" != "$commit" ]]; then
+        echo "ERROR: SwiftRip $label source revision mismatch." >&2
+        echo "Expected: $commit" >&2
+        echo "Actual:   $actual_commit" >&2
+        exit 1
+    fi
+}
+
 require_file() {
     local file_path="$1"
     local label="${2:-file}"

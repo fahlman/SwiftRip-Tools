@@ -566,6 +566,52 @@ try test("a publish whose response is lost is verified and completed") { sandbox
     expect(tagged == head, "the branch takes the tagged commit", result)
 }
 
+try test("a build stops when source files were changed or added") { sandbox in
+    // Stands in for both source repositories, with a build that only says it started.
+    let fork = sandbox.root.appending(path: "fork")
+    let standIn = fork.appending(path: "configure")
+    try write("#!/bin/zsh\necho stand-in build\nexit 1", to: standIn, executable: true)
+    try write("original", to: fork.appending(path: "meson.build"))
+    try write("@executable_path/../Frameworks/libdvdcss.2.dylib",
+              to: fork.appending(path: "contrib/libdvdread/A03-macOS-hardened-runtime-dlopen.patch"))
+    try git("init", "--quiet", "--initial-branch=main", in: fork)
+    try git("add", "--all", in: fork)
+    try git("commit", "--quiet", "-m", "Source", in: fork)
+    try git("tag", "source", in: fork)
+    let commit = try git("rev-parse", "HEAD", in: fork)
+
+    for (script, name) in [("build-handbrakecli.zsh", "HandBrake"), ("build-libdvdcss.zsh", "libdvdcss")] {
+        let settings = "SWIFTRIP_\(name.uppercased())"
+        func build() throws -> Result {
+            try run(["Scripts/\(script)"], in: sandbox.work, environment: [
+                "\(settings)_VERSION": "99.0.0",
+                "\(settings)_REPOSITORY_URL": fork.path,
+                "\(settings)_SWIFTRIP_TAG": "source",
+                "\(settings)_SWIFTRIP_COMMIT": commit,
+                "MESON_CMD": standIn.path,
+                "NINJA_CMD": "true",
+            ])
+        }
+        for copy in ["new", "existing"] {
+            let result = try build()
+            expect(result.output.contains("stand-in build"), "\(name) builds from a \(copy) copy", result)
+        }
+        let source = sandbox.work.appending(path: "Source/\(name)-99.0.0-swiftrip")
+        try write("Finder", to: source.appending(path: "contrib/.DS_Store"))
+        for (path, before) in [("meson.build", "original"), ("contrib/added.patch", nil)] as [(String, String?)] {
+            let file = source.appending(path: path)
+            try write("mine", to: file)
+            let result = try build()
+            expect(result.status != 0 && !result.output.contains("stand-in build"), "\(name) with a different \(path) is not built", result)
+            expect(result.output.contains(path), "\(path) is named", result)
+            expect(try String(contentsOf: file, encoding: .utf8) == "mine\n", "\(path) is kept", result)
+            if let before { try write(before, to: file) } else { try FileManager.default.removeItem(at: file) }
+        }
+        let restored = try build()
+        expect(restored.output.contains("stand-in build"), "\(name) builds again once the files are put back", restored)
+    }
+}
+
 try test("a failed publish keeps the pins off the branch") { sandbox in
     try sandbox.set("fail-publish")
     let head = try sandbox.head()

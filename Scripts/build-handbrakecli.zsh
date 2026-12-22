@@ -67,34 +67,8 @@ mkdir -p "$ARTIFACTS_DIR"
 
 cd "$SOURCE_DIR"
 
-if [[ -d "$HANDBRAKE_SOURCE_DIR/.git" ]]; then
-    echo "Using existing source: $HANDBRAKE_SOURCE_DIR"
-    ACTUAL_HANDBRAKE_COMMIT="$(git -C "$HANDBRAKE_SOURCE_DIR" rev-parse HEAD)"
-    if [[ "$ACTUAL_HANDBRAKE_COMMIT" != "$HANDBRAKE_SWIFTRIP_COMMIT" ]]; then
-        echo "Existing HandBrake source is not the pinned SwiftRip revision; refreshing..."
-        rm -rf "$HANDBRAKE_SOURCE_DIR"
-    fi
-elif [[ -e "$HANDBRAKE_SOURCE_DIR" ]]; then
-    echo "Removing non-Git HandBrake source directory: $HANDBRAKE_SOURCE_DIR"
-    rm -rf "$HANDBRAKE_SOURCE_DIR"
-fi
-
-if [[ ! -d "$HANDBRAKE_SOURCE_DIR/.git" ]]; then
-    echo "Cloning SwiftRip HandBrake fork..."
-    git clone \
-      --depth 1 \
-      --branch "$HANDBRAKE_SWIFTRIP_TAG" \
-      "$HANDBRAKE_REPOSITORY_URL" \
-      "$HANDBRAKE_SOURCE_DIR"
-fi
-
-ACTUAL_HANDBRAKE_COMMIT="$(git -C "$HANDBRAKE_SOURCE_DIR" rev-parse HEAD)"
-if [[ "$ACTUAL_HANDBRAKE_COMMIT" != "$HANDBRAKE_SWIFTRIP_COMMIT" ]]; then
-    echo "ERROR: SwiftRip HandBrake fork revision mismatch."
-    echo "Expected: $HANDBRAKE_SWIFTRIP_COMMIT"
-    echo "Actual:   $ACTUAL_HANDBRAKE_COMMIT"
-    exit 1
-fi
+prepare_pinned_source HandBrake "$HANDBRAKE_SOURCE_DIR" "$HANDBRAKE_REPOSITORY_URL" \
+    "$HANDBRAKE_SWIFTRIP_TAG" "$HANDBRAKE_SWIFTRIP_COMMIT"
 
 echo "Verifying SwiftRip HandBrake fork patch..."
 require_file "$LIBDVDREAD_PATCH" "SwiftRip HandBrake fork libdvdread patch"
