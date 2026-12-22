@@ -26,7 +26,7 @@ scripts to Swift, as the shared rules require, is #16.
 
 - Minimum macOS: 27.0, set once as `SWIFTRIP_TOOLS_MIN_MACOS` in
   `Scripts/lib/common.zsh` and applied to HandBrakeCLI, its bundled libraries,
-  and libdvdcss. A package without `-macos-` in its name predates this minimum.
+  and libdvdcss. Packages published before September 26, 2026 predate it.
 - Architecture: arm64 only.
 - Swift language mode: the native tools have no Swift sources. Test scripts in
   `Scripts/` run in the Swift 6 language mode.
