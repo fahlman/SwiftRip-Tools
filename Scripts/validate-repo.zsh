@@ -9,16 +9,10 @@ echo "Checking whitespace..."
 git -C "$ROOT_DIR" diff --check "$(git -C "$ROOT_DIR" hash-object -t tree /dev/null)"
 
 echo "Checking generated artifacts are not tracked..."
-TRACKED_GENERATED="$(
-    git -C "$ROOT_DIR" ls-files \
-        Artifacts \
-        Build \
-        Packages \
-        Source \
-        .DS_Store
-)"
+# Everything .gitignore covers is generated, and only adding it by force tracks it.
+TRACKED_GENERATED="$(git -C "$ROOT_DIR" ls-files --cached --ignored --exclude-from=.gitignore)"
 if [[ -n "$TRACKED_GENERATED" ]]; then
-    echo "ERROR: Generated/vendor/build artifacts are tracked:"
+    echo "ERROR: Files that .gitignore covers are tracked:"
     echo "$TRACKED_GENERATED"
     exit 1
 fi
