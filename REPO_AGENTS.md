@@ -100,7 +100,9 @@ options. A command written wrongly does nothing and exits with 64.
 
 GitHub runs `CI` on pull requests and pushes to `main`: repository validation, the
 script tests, then a fetch and verification of the pinned package. It builds none of
-the native tools.
+the native tools. An automatic update's own push to `main` doesn't start it: GitHub
+starts nothing for a push made with a job's own token. SwiftRip checks that package when
+it takes it, and the next pull request here does too.
 
 Match the checks to the path the change touches (shared rules, section 4). No
 command here asks for every check on every commit.
@@ -155,10 +157,10 @@ command here asks for every check on every commit.
 - `Context` is the only way to run another program or to reach a source repository, so
   the tests can replace either. It carries a token in settings, never on a command line.
 - `Upstream Updates` runs the steps of an automatic update as jobs on separate runners,
-  so that whatever a build runs is never near a token that can write. The jobs that tag
-  and publish build nothing, and publishing takes only the package from the build. The
-  tests read that workflow and run its commands with the settings it gives each. Keep
-  every value it passes to a command in `env:`.
+  each with only the access it needs. The jobs that tag and publish don't build the
+  tools, and publishing takes only the package from the build. The tests read that
+  workflow and run its commands with the settings it gives each. Keep every value it
+  passes to a command in `env:`.
 - Packages used: none. The upstream sources are the pinned tags of the
   SwiftRip-HandBrake and SwiftRip-libdvdcss repositories.
 

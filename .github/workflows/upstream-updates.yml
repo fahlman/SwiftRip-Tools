@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 # Each job asks for what it needs. Only the jobs that write are given a token that can, and
-# neither of them builds anything. This repository is written with the job's own token.
+# none of them builds the tools. This repository is written with the job's own token.
 # SWIFTRIP_AUTOMATION_TOKEN is for the others: the source tags, and the message to SwiftRip.
 permissions: {}
 
