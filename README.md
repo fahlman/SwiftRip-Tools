@@ -111,16 +111,19 @@ After a successful local rebuild, create the downloadable tool package with:
 Scripts/package-swiftrip-tools.zsh
 ```
 
-Publish the generated file from `Packages/` to the GitHub release URL recorded in the matching manifest under `Manifest/`. SwiftRip CI verifies the manifest checksum before extracting the tools and running the full bundle integrity tests.
+SwiftRip CI verifies the manifest checksum before extracting the tools and running the full bundle integrity tests.
 
 Package and release names follow `handbrake-<version>-libdvdcss-<version>-macos-<minimum macOS>`. Rebuilding the same tools for a newer macOS therefore publishes a new release and never replaces a package that SwiftRip already pins by checksum.
 
-Use the publish helper to either upload with GitHub CLI or open the exact release page and reveal the package in Finder. It stops instead of replacing a file the release already has:
+## Publishing
+
+Every release is published the same way, by hand or by the automatic update. `Scripts/prepare-tool-update.zsh` builds and packages the tools, and writes the package, its manifest, its release notes and its source pins to `PreparedToolUpdate/`. From the same commit, which must be the latest `main`, this publishes that folder with GitHub CLI:
 
 ```sh
 Scripts/publish-swiftrip-tools.zsh
 ```
 
+It commits the new pins, publishes the release tagged at that commit, checks it, and then pushes the pins. It stops if the release or its tag already exists. Only the automatic update then notifies SwiftRip.
 
 ## Source and licenses
 

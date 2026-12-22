@@ -14,7 +14,6 @@ TOOLS_REPOSITORY="${SWIFTRIP_TOOLS_REPOSITORY:-fahlman/SwiftRip-Tools}"
 HANDBRAKE_UPSTREAM_REPOSITORY_URL="${SWIFTRIP_HANDBRAKE_UPSTREAM_REPOSITORY_URL:-https://github.com/HandBrake/HandBrake.git}"
 HANDBRAKE_SWIFTRIP_REPOSITORY_URL="${SWIFTRIP_HANDBRAKE_REPOSITORY_URL:-https://github.com/fahlman/SwiftRip-HandBrake.git}"
 LIBDVDCSS_SWIFTRIP_REPOSITORY_URL="${SWIFTRIP_LIBDVDCSS_REPOSITORY_URL:-https://github.com/fahlman/SwiftRip-libdvdcss.git}"
-SHA_PLACEHOLDER="PREPARE_TOOL_UPDATE_SHA_PLACEHOLDER"
 
 # shellcheck source=/dev/null
 source "$COMMON_SCRIPT"
@@ -26,27 +25,14 @@ Usage: $0 --handbrake-version VERSION --libdvdcss-version VERSION [--output-dir 
 Builds and packages a proposed SwiftRip-Tools update for arm64 (Apple
 silicon). The script verifies that matching SwiftRip source tags exist, builds
 from those exact commits, generates package checksums, release notes,
-candidate manifests, and a manifest diff.
+candidate manifests, a manifest diff, and the source pins.
 
 Results go to PreparedToolUpdate, which each run replaces. Any other folder
 given with --output-dir must not exist yet.
 
-This script does not publish GitHub release assets or edit SwiftRip.
+This script publishes nothing and edits nothing else. publish-swiftrip-tools.zsh
+publishes the folder it makes.
 EOF
-}
-
-read_assignment() {
-    local file_path="$1"
-    local variable_name="$2"
-    local value
-
-    value="$(/usr/bin/awk -F'"' -v name="$variable_name" '$0 ~ "^" name "=" { print $2; exit }' "$file_path")"
-    if [[ -z "$value" ]]; then
-        echo "ERROR: Could not read $variable_name from $file_path" >&2
-        exit 1
-    fi
-
-    print -r -- "$value"
 }
 
 json_escape() {
@@ -66,6 +52,29 @@ write_manifest() {
   "artifactName": $(json_escape "$artifact_name"),
   "url": $(json_escape "$url"),
   "sha256": $(json_escape "$sha256")
+}
+EOF
+}
+
+# What publish-swiftrip-tools.zsh records as this repository's pins, and the commit
+# whose scripts made the package. Uncommitted changes add "-dirty", which it refuses.
+write_sources() {
+    local tools_revision
+
+    tools_revision="$(git -C "$ROOT_DIR" describe --always --dirty --abbrev=40 --exclude='*')"
+    cat > "$1" <<EOF
+{
+  "toolsRevision": $(json_escape "$tools_revision"),
+  "handbrake": {
+    "version": $(json_escape "$HANDBRAKE_VERSION"),
+    "tag": $(json_escape "$HANDBRAKE_SWIFTRIP_TAG"),
+    "commit": $(json_escape "$HANDBRAKE_SWIFTRIP_COMMIT")
+  },
+  "libdvdcss": {
+    "version": $(json_escape "$LIBDVDCSS_VERSION"),
+    "tag": $(json_escape "$LIBDVDCSS_SWIFTRIP_TAG"),
+    "commit": $(json_escape "$LIBDVDCSS_SWIFTRIP_COMMIT")
+  }
 }
 EOF
 }
@@ -229,6 +238,7 @@ if ! mkdir "$OUTPUT_DIR"; then
     exit 1
 fi
 mkdir "$OUTPUT_DIR/Manifest" "$OUTPUT_DIR/Packages" "$OUTPUT_DIR/ReleaseNotes"
+write_sources "$OUTPUT_DIR/sources.json"
 
 typeset -A package_sha_by_arch
 typeset -A package_name_by_arch
@@ -237,7 +247,7 @@ typeset -A package_url_by_arch
 for arch in arm64; do
     assert_supported_tools_arch "$arch"
 
-    artifact_name="swiftrip-tools-macos-${arch}-${PACKAGE_VERSION}.tar.gz"
+    artifact_name="$(swiftrip_tools_artifact_name "$PACKAGE_VERSION")"
     package_url="${RELEASE_BASE_URL}/${artifact_name}"
     package_name_by_arch[$arch]="$artifact_name"
     package_url_by_arch[$arch]="$package_url"
@@ -256,9 +266,8 @@ for arch in arm64; do
     SWIFTRIP_TOOLS_ARCH="$arch" \
         "$SCRIPT_DIR/build-swiftrip-tools.zsh"
 
-    SWIFTRIP_TOOLS_PACKAGE_VERSION="$PACKAGE_VERSION" \
-    SWIFTRIP_TOOLS_ARTIFACT_NAME="$artifact_name" \
-    SWIFTRIP_TOOLS_EXPECTED_SHA256="$SHA_PLACEHOLDER" \
+    SWIFTRIP_HANDBRAKE_VERSION="$HANDBRAKE_VERSION" \
+    SWIFTRIP_LIBDVDCSS_VERSION="$LIBDVDCSS_VERSION" \
         "$SCRIPT_DIR/package-swiftrip-tools.zsh" --arch "$arch"
 
     package_path="$ROOT_DIR/Packages/$artifact_name"
@@ -336,15 +345,17 @@ cat > "$summary_path" <<EOF
 ## Generated Files
 
 - \`Manifest/swiftrip-tools.json\`
+- \`sources.json\`
 - \`ReleaseNotes/${PACKAGE_VERSION}.md\`
 - \`manifest.diff\`
 - Candidate package tarballs under \`Packages/\`
 
-## Automated Release Flow
+## Release Flow
 
-The automatic upstream workflow commits the generated manifests and source
-pins, publishes the package release tagged at that commit, pushes it to
-SwiftRip-Tools, and sends that revision to SwiftRip for its next release tag.
+\`Scripts/publish-swiftrip-tools.zsh\` commits the generated manifest and source
+pins, publishes the package release tagged at that commit, and pushes it to
+SwiftRip-Tools. The automatic update runs it, then sends that revision to
+SwiftRip for its next release tag.
 EOF
 
 echo ""

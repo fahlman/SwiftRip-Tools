@@ -64,9 +64,10 @@ Package a rebuilt artifact set:
 Scripts/package-swiftrip-tools.zsh
 ```
 
-Publish package assets to the GitHub release named by the manifests:
+Prepare a package set with its manifest, release notes, and source pins, then publish it:
 
 ```sh
+Scripts/prepare-tool-update.zsh
 Scripts/publish-swiftrip-tools.zsh
 ```
 

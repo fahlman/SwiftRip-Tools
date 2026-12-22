@@ -18,7 +18,7 @@ read_pinned_version() {
     local variable_name="$2"
     local value
 
-    value="$(/usr/bin/awk -F'"' -v name="$variable_name" '$0 ~ "^" name "=" { print $2; exit }' "$file_path")"
+    value="$(read_assignment "$file_path" "$variable_name")"
     if [[ ! "$value" =~ '^[0-9]+(\.[0-9]+){1,3}$' ]]; then
         echo "ERROR: $variable_name in $file_path is not a version: \"$value\"" >&2
         exit 1

@@ -12,6 +12,26 @@ swiftrip_tools_package_version() {
     print -r -- "handbrake-${handbrake_version}-libdvdcss-${libdvdcss_version}-macos-${SWIFTRIP_TOOLS_MIN_MACOS}"
 }
 
+# The file name of a package, given its version from the function above.
+swiftrip_tools_artifact_name() {
+    print -r -- "swiftrip-tools-macos-arm64-$1.tar.gz"
+}
+
+# Prints a value that a build script sets on a line of its own, such as a pin.
+read_assignment() {
+    local file_path="$1"
+    local variable_name="$2"
+    local value
+
+    value="$(/usr/bin/awk -F'"' -v name="$variable_name" '$0 ~ "^" name "=" { print $2; exit }' "$file_path")"
+    if [[ -z "$value" ]]; then
+        echo "ERROR: Could not read $variable_name from $file_path" >&2
+        exit 1
+    fi
+
+    print -r -- "$value"
+}
+
 # How fetch-swiftrip-tools.zsh exits when the pinned package could not be downloaded.
 # Any other failure means that a package is there but cannot be trusted or used.
 PACKAGE_UNAVAILABLE_STATUS=69

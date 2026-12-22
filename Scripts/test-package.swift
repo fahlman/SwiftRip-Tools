@@ -9,7 +9,7 @@ import Foundation
 let scripts = URL(filePath: #filePath).deletingLastPathComponent()
 let root = FileManager.default.temporaryDirectory.appending(path: "package-test-\(UUID().uuidString)")
 let artifacts = root.appending(path: "Artifacts/macos-arm64")
-let package = root.appending(path: "Packages/fake.tar.gz")
+let package = root.appending(path: "Packages/swiftrip-tools-macos-arm64-handbrake-9.8.7-libdvdcss-6.5.4-macos-27.0.tar.gz")
 let tools = root.appending(path: "tools")
 let names = ["HandBrakeCLI", "libdvdcss.2.dylib"]
 
@@ -53,23 +53,26 @@ func makePackage(builtAt date: Date, permissions: Int) throws -> Data {
     }
     let result = try run(root.appending(path: "Scripts/package-swiftrip-tools.zsh").path)
     expect(result.status == 0, "packaging succeeds", result.output)
+    expect(!result.output.contains("WARNING"), "a correct run prints no warning", result.output)
     return try Data(contentsOf: package)
 }
 
 defer { try? FileManager.default.removeItem(at: root) }
-for folder in [artifacts, tools, root.appending(path: "Scripts/lib"), root.appending(path: "Manifest")] {
+for folder in [artifacts, tools, root.appending(path: "Scripts/lib")] {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 }
 for script in ["package-swiftrip-tools.zsh", "lib/common.zsh"] {
     try FileManager.default.copyItem(at: scripts.appending(path: script), to: root.appending(path: "Scripts/\(script)"))
 }
-for (path, script) in [("Scripts/verify-swiftrip-tools.zsh", "#!/bin/zsh\n"), ("tools/gzip", "#!/bin/zsh\nexit 1\n")] {
+for (path, script) in [
+    ("Scripts/verify-swiftrip-tools.zsh", "#!/bin/zsh\n"), ("tools/gzip", "#!/bin/zsh\nexit 1\n"),
+    // The package is named for the versions these two pin.
+    ("Scripts/build-handbrakecli.zsh", "HANDBRAKE_VERSION=\"9.8.7\"\n"), ("Scripts/build-libdvdcss.zsh", "LIBDVDCSS_VERSION=\"6.5.4\"\n"),
+] {
     let file = root.appending(path: path)
     try Data(script.utf8).write(to: file)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
 }
-try Data(#"{"version":"fake","artifactName":"fake.tar.gz","sha256":"0"}"#.utf8)
-    .write(to: root.appending(path: "Manifest/swiftrip-tools.json"))
 
 let first = try makePackage(builtAt: Date(timeIntervalSince1970: 1_600_000_000.5), permissions: 0o755)
 let second = try makePackage(builtAt: Date(timeIntervalSince1970: 1_700_000_000), permissions: 0o700)
