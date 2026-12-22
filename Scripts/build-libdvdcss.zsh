@@ -64,6 +64,7 @@ require_command git
 mkdir -p "$BUILD_DIR"
 mkdir -p "$ARTIFACTS_DIR"
 
+trap remove_own_source EXIT ZERR
 prepare_pinned_source libdvdcss "$LIBDVDCSS_SOURCE_DIR" "$LIBDVDCSS_REPOSITORY_URL" \
     "$LIBDVDCSS_SWIFTRIP_TAG" "$LIBDVDCSS_SWIFTRIP_COMMIT"
 
