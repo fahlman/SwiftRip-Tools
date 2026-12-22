@@ -53,22 +53,31 @@ struct ToolTests {
     }
 
     @Test func `HandBrakeCLI must look for libdvdcss in the app alone`() throws {
-        for library in ["/usr/local/lib/libdvdcss.2.dylib", "elsewhere",
-                        "@executable_path/../Frameworks/libdvdcss.2.dylib /usr/local/lib/libdvdcss.2.dylib"] {
+        for (library, reason) in [
+            ("/usr/local/lib/libdvdcss.2.dylib", "does not name the app's libdvdcss"),
+            ("elsewhere", "does not name the app's libdvdcss"),
+            ("@executable_path/../Frameworks/libdvdcss.2.dylib /usr/local/lib/libdvdcss.2.dylib", "still names a libdvdcss outside the app"),
+        ] {
             try compileHandBrakeCLI(in: artifacts, library: library)
             let result = try sandbox.run("verify")
-            #expect(!result.succeeded && result.output.contains("libdvdcss"), "\(library): \(result)")
+            #expect(!result.succeeded && result.output.contains(reason), "\(library): \(result)")
         }
     }
 
     @Test func `a missing or extra file is refused`() throws {
+        #expect(try sandbox.run("verify").succeeded)
         let extra = artifacts.appending(path: "extra.txt")
         try place("extra", at: extra)
-        #expect(try !sandbox.run("verify").succeeded)
+        let crowded = try sandbox.run("verify")
+        #expect(!crowded.succeeded && crowded.output.contains("Unexpected files with the tools: extra.txt"), "\(crowded)")
         try FileManager.default.removeItem(at: extra)
-        #expect(try sandbox.run("verify").succeeded)
-        try FileManager.default.removeItem(at: handBrakeCLI)
-        #expect(try !sandbox.run("verify").succeeded)
+        for name in ["HandBrakeCLI", "libdvdcss.2.dylib"] {
+            let file = artifacts.appending(path: name), aside = sandbox.root.appending(path: name)
+            try FileManager.default.moveItem(at: file, to: aside)
+            let result = try sandbox.run("verify")
+            #expect(!result.succeeded && result.output.contains("Missing tool"), "\(result)")
+            try FileManager.default.moveItem(at: aside, to: file)
+        }
     }
 
     // MARK: Packaging
