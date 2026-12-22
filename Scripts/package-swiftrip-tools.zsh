@@ -4,8 +4,6 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 TOOLS_DIR="$ROOT_DIR"
-ARTIFACTS_ROOT="$TOOLS_DIR/Artifacts"
-TOOLS_ARCH="${SWIFTRIP_TOOLS_ARCH:-arm64}"
 PACKAGE_DIR="$TOOLS_DIR/Packages"
 VERIFY_SCRIPT="$SCRIPT_DIR/verify-swiftrip-tools.zsh"
 COMMON_SCRIPT="$SCRIPT_DIR/lib/common.zsh"
@@ -13,20 +11,10 @@ COMMON_SCRIPT="$SCRIPT_DIR/lib/common.zsh"
 # shellcheck source=/dev/null
 source "$COMMON_SCRIPT"
 
-while [[ $# -gt 0 ]]; do
-    case "$1" in
-        --arch)
-            TOOLS_ARCH="${2:-}"
-            shift 2
-            ;;
-        *)
-            echo "Usage: $0 [--arch arm64]"
-            exit 64
-            ;;
-    esac
-done
-
-assert_supported_tools_arch "$TOOLS_ARCH"
+if (( $# )); then
+    echo "Usage: $0" >&2
+    exit 64
+fi
 
 # The package is named for the sources that were built. The manifest names the package
 # that is already published.
@@ -40,9 +28,8 @@ echo "SwiftRip-Tools package"
 echo "Root:     $ROOT_DIR"
 echo "Version:  $PACKAGE_VERSION"
 echo "Package:  $PACKAGE_PATH"
-echo "Arch:     $TOOLS_ARCH"
 
-SWIFTRIP_TOOLS_ARCH="$TOOLS_ARCH" "$VERIFY_SCRIPT"
+"$VERIFY_SCRIPT"
 
 mkdir -p "$PACKAGE_DIR"
 rm -f "$PACKAGE_PATH"
@@ -56,7 +43,7 @@ STAGING_DIR="$(mktemp -d "${TMPDIR:-/tmp}/swiftrip-tools-package.XXXXXX")"
 trap 'rm -rf "$STAGING_DIR"' EXIT
 mkdir "$STAGING_DIR/macos-$TOOLS_ARCH"
 for file_name in HandBrakeCLI libdvdcss.2.dylib; do
-    cp "$ARTIFACTS_ROOT/macos-$TOOLS_ARCH/$file_name" "$STAGING_DIR/macos-$TOOLS_ARCH/$file_name"
+    cp "$TOOLS_DIR/Artifacts/macos-$TOOLS_ARCH/$file_name" "$STAGING_DIR/macos-$TOOLS_ARCH/$file_name"
 done
 chmod 755 "$STAGING_DIR/macos-$TOOLS_ARCH/"*
 TZ=UTC touch -t 200001010000 "$STAGING_DIR/macos-$TOOLS_ARCH/"*

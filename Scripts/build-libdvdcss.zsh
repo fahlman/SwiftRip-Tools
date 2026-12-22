@@ -7,16 +7,17 @@ TOOLS_DIR="$ROOT_DIR"
 COMMON_SCRIPT="$SCRIPT_DIR/lib/common.zsh"
 SOURCE_DIR="$TOOLS_DIR/Source"
 BUILD_DIR="$TOOLS_DIR/Build/libdvdcss"
-TOOLS_ARCH="${SWIFTRIP_TOOLS_ARCH:-arm64}"
-ARTIFACTS_DIR="$TOOLS_DIR/Artifacts/macos-$TOOLS_ARCH"
 
 # shellcheck source=/dev/null
 source "$COMMON_SCRIPT"
 read_sources "$SOURCES_FILE"
 
+ARTIFACTS_DIR="$TOOLS_DIR/Artifacts/macos-$TOOLS_ARCH"
 LIBDVDCSS_SOURCE_DIR="$SOURCE_DIR/libdvdcss-${LIBDVDCSS_VERSION}-swiftrip"
 
-ARCH_PREFIX="$BUILD_DIR/$TOOLS_ARCH-prefix"
+ARCH_BUILD_DIR="$BUILD_DIR/$TOOLS_ARCH"
+ARCH_PREFIX_DIR="$BUILD_DIR/$TOOLS_ARCH-prefix"
+MACHINE_FILE="$BUILD_DIR/$TOOLS_ARCH-meson.ini"
 
 MESON_CMD="${MESON_CMD:-}"
 NINJA_CMD="${NINJA_CMD:-}"
@@ -28,9 +29,7 @@ echo "Build:     $BUILD_DIR"
 echo "Artifacts: $ARTIFACTS_DIR"
 echo "Version:   $LIBDVDCSS_VERSION"
 echo "Source tag: $LIBDVDCSS_TAG"
-echo "Arch:      $TOOLS_ARCH"
 
-assert_supported_tools_arch "$TOOLS_ARCH" "libdvdcss"
 require_command git
 
 mkdir -p "$SOURCE_DIR"
@@ -66,60 +65,47 @@ if [[ ! -f "$LIBDVDCSS_SOURCE_DIR/meson.build" ]]; then
     exit 1
 fi
 
-build_arch() {
-    local arch="$1"
-    local prefix="$2"
-    local arch_build_dir="$BUILD_DIR/$arch"
-    local machine_file="$BUILD_DIR/$arch-meson.ini"
+echo ""
+echo "Building libdvdcss..."
 
-    echo ""
-    echo "Building libdvdcss for $arch..."
+rm -rf "$ARCH_BUILD_DIR" "$ARCH_PREFIX_DIR" "$MACHINE_FILE"
+mkdir -p "$ARCH_BUILD_DIR" "$ARCH_PREFIX_DIR"
 
-    rm -rf "$arch_build_dir" "$prefix" "$machine_file"
-    mkdir -p "$arch_build_dir" "$prefix"
-
-    cat > "$machine_file" <<EOF
+cat > "$MACHINE_FILE" <<EOF
 [binaries]
 c = 'clang'
 
 [built-in options]
-c_args = ['-arch', '$arch', '-mmacosx-version-min=$SWIFTRIP_TOOLS_MIN_MACOS']
-c_link_args = ['-arch', '$arch', '-mmacosx-version-min=$SWIFTRIP_TOOLS_MIN_MACOS']
+c_args = ['-arch', '$TOOLS_ARCH', '-mmacosx-version-min=$SWIFTRIP_TOOLS_MIN_MACOS']
+c_link_args = ['-arch', '$TOOLS_ARCH', '-mmacosx-version-min=$SWIFTRIP_TOOLS_MIN_MACOS']
 default_library = 'shared'
 
 [project options]
 
 [host_machine]
 system = 'darwin'
-cpu_family = '$arch'
-cpu = '$arch'
+cpu_family = '$TOOLS_ARCH'
+cpu = '$TOOLS_ARCH'
 endian = 'little'
 EOF
 
-    "$MESON_CMD" setup "$arch_build_dir" "$LIBDVDCSS_SOURCE_DIR" \
-        --prefix "$prefix" \
-        --libdir lib \
-        --buildtype release \
-        --default-library shared \
-        --native-file "$machine_file"
+"$MESON_CMD" setup "$ARCH_BUILD_DIR" "$LIBDVDCSS_SOURCE_DIR" \
+    --prefix "$ARCH_PREFIX_DIR" \
+    --libdir lib \
+    --buildtype release \
+    --default-library shared \
+    --native-file "$MACHINE_FILE"
 
-    "$NINJA_CMD" -C "$arch_build_dir"
-    "$NINJA_CMD" -C "$arch_build_dir" install
-}
+"$NINJA_CMD" -C "$ARCH_BUILD_DIR"
+"$NINJA_CMD" -C "$ARCH_BUILD_DIR" install
 
-build_arch "$TOOLS_ARCH" "$ARCH_PREFIX"
-
-ARCH_DYLIB="$ARCH_PREFIX/lib/libdvdcss.2.dylib"
+BUILT_DYLIB="$ARCH_PREFIX_DIR/lib/libdvdcss.2.dylib"
 ARTIFACT_DYLIB="$ARTIFACTS_DIR/libdvdcss.2.dylib"
-
-if [[ ! -f "$ARCH_DYLIB" ]]; then
-    echo "Missing $TOOLS_ARCH dylib: $ARCH_DYLIB" >&2
-    exit 1
-fi
+require_file "$BUILT_DYLIB" "built libdvdcss"
 
 echo ""
-echo "Copying $TOOLS_ARCH dylib artifact..."
-cp "$ARCH_DYLIB" "$ARTIFACT_DYLIB"
+echo "Copying libdvdcss artifact..."
+cp "$BUILT_DYLIB" "$ARTIFACT_DYLIB"
 
 install_name_tool -id "@rpath/libdvdcss.2.dylib" "$ARTIFACT_DYLIB"
 

@@ -36,7 +36,7 @@ jobs:
         run: swift -swift-version 6 Scripts/test-package.swift
 
       - name: Fetch Apple Silicon package
-        run: Scripts/fetch-swiftrip-tools.zsh --arch arm64
+        run: Scripts/fetch-swiftrip-tools.zsh
 
       - name: Test release ordering
         run: swift -swift-version 6 Scripts/test-automatic-update.swift
