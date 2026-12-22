@@ -102,17 +102,21 @@ struct PrepareTests {
         let source = sandbox.work.appending(path: "Build/\(tool.name.lowercased())/source")
         let pinned = tool == .handbrake ? handBrakePatchPath : "meson.build"
         let added = ["download/archive.tar.gz", "contrib/libdvdread/A99-added.patch"]
-        for _ in 1...2 {
+        for round in 1...3 {
             let result = try sandbox.run("build", "--only", tool.name)
             #expect(result.succeeded && sandbox.isBuilt, "\(result)")
             #expect(try git("rev-parse", "HEAD", in: source) == sandbox.sourceTag(tool))
             #expect(try !text(of: source.appending(path: pinned)).contains("changed by hand"))
             for path in added { #expect(!isPresent(source.appending(path: path))) }
-            // Changes that Git does not report: a marked file, ignored ones, and a commit.
-            try git("update-index", "--assume-unchanged", pinned, in: source)
-            try place("*", at: source.appending(path: ".git/info/exclude"))
-            for path in added + [pinned] { try place("changed by hand", at: source.appending(path: path)) }
-            try git("commit", "--quiet", "--allow-empty", "-m", "Made by hand", in: source)
+            // First, changes that Git does not report: a marked file and ignored ones. The commit
+            // waits a turn, since a build that noticed it would start over and pass.
+            if round == 1 {
+                try git("update-index", "--assume-unchanged", pinned, in: source)
+                try place("*", at: source.appending(path: ".git/info/exclude"))
+                for path in added + [pinned] { try place("changed by hand", at: source.appending(path: path)) }
+            } else {
+                try git("commit", "--quiet", "--allow-empty", "-m", "Made by hand", in: source)
+            }
             #expect(try git("status", "--porcelain", in: source).isEmpty)
         }
         #expect(try text(of: earlier) == "changed by hand")
