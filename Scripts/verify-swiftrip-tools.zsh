@@ -57,10 +57,7 @@ file "$HANDBRAKE_ARTIFACT"
 /usr/bin/vtool -show-build "$HANDBRAKE_ARTIFACT"
 require_only_arch "$HANDBRAKE_ARTIFACT"
 
-if otool -L "$HANDBRAKE_ARTIFACT" | grep -Eq "(/opt/local|/opt/homebrew|/usr/local)"; then
-    echo "ERROR: HandBrakeCLI links against package-manager libraries."
-    exit 1
-fi
+require_system_libraries "$HANDBRAKE_ARTIFACT"
 
 if ! grep -aFq "$LIBDVDCSS_FRAMEWORKS_PATH" "$HANDBRAKE_ARTIFACT"; then
     echo "ERROR: HandBrakeCLI does not contain the app Frameworks libdvdcss loader path:"
@@ -81,10 +78,7 @@ file "$LIBDVDCSS_ARTIFACT"
 /usr/bin/vtool -show-build "$LIBDVDCSS_ARTIFACT"
 require_only_arch "$LIBDVDCSS_ARTIFACT"
 
-if otool -L "$LIBDVDCSS_ARTIFACT" | grep -Eq "(/opt/local|/opt/homebrew|/usr/local)"; then
-    echo "ERROR: libdvdcss.2.dylib links against package-manager libraries."
-    exit 1
-fi
+require_system_libraries "$LIBDVDCSS_ARTIFACT"
 
 otool -D "$LIBDVDCSS_ARTIFACT"
 

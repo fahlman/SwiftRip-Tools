@@ -85,7 +85,7 @@ Run:
 Scripts/verify-swiftrip-tools.zsh
 ```
 
-Verification checks that the generated artifacts match the selected architecture, do not link against `/opt/local`, and that `HandBrakeCLI` contains the app-bundle `libdvdcss` loader path instead of the legacy `/usr/local/lib/libdvdcss.2.dylib` fallback.
+Verification checks that the generated artifacts match the selected architecture and load only libraries that macOS provides, and that `HandBrakeCLI` contains the app-bundle `libdvdcss` loader path instead of the legacy `/usr/local/lib/libdvdcss.2.dylib` fallback.
 
 Run repository validation with:
 
