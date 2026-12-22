@@ -91,21 +91,26 @@ struct RepositoryTests {
 
     // MARK: Choosing Xcode
 
-    /// Runs the real script on a stand-in Xcode with this build number, or with none.
-    @Test(arguments: [(nil, false), ("27B52", false), ("27C47", true)] as [(String?, Bool)])
-    func `only the reviewed Xcode is chosen`(build: String?, isChosen: Bool) throws {
+    /// Runs the real script on a stand-in Xcode: none, another build of the version that the
+    /// script names, or that exact build. Only the script names the version.
+    @Test(arguments: [nil, "another", "reviewed"])
+    func `only the reviewed Xcode is chosen`(found: String?) throws {
+        let script = repositoryRoot.appending(path: "Scripts/select-xcode.zsh"), settings = try text(of: script)
+        let version = try #require(settings.firstMatch(of: #/XCODE_VERSION="(.+)"/#)?.1)
+        let reviewed = try #require(settings.firstMatch(of: #/XCODE_BUILD="(.+)"/#)?.1)
+        let isChosen = found == "reviewed"
+
         let applications = FileManager.default.temporaryDirectory.appending(path: "swiftrip-tools-xcode-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: applications) }
-        let developer = applications.appending(path: "Xcode_27.3.app/Contents/Developer")
+        let developer = applications.appending(path: "Xcode_\(version).app/Contents/Developer")
         try makeFolder(developer)
-        if let build {
-            try place("#!/bin/zsh\nprint 'Xcode 27.3'\nprint 'Build version \(build)'\n",
+        if found != nil {
+            try place("#!/bin/zsh\nprint 'Xcode \(version)'\nprint 'Build version \(isChosen ? "" : "9")\(reviewed)'\n",
                       at: developer.appending(path: "usr/bin/xcodebuild"), executable: true)
         }
         let exported = applications.appending(path: "github-env")
         try place("", at: exported)
-        let script = repositoryRoot.appending(path: "Scripts/select-xcode.zsh").path
-        let result = try runTool(["env", "GITHUB_ENV=\(exported.path)", script, applications.path], in: applications)
+        let result = try runTool(["env", "GITHUB_ENV=\(exported.path)", script.path, applications.path], in: applications)
         #expect(result.succeeded == isChosen, "\(result)")
         #expect(try text(of: exported) == (isChosen ? "DEVELOPER_DIR=\(developer.path)\n" : ""))
     }
