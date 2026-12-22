@@ -32,18 +32,6 @@ extension Context {
         say("Version: \(manifest.version)")
         say("Package: \(package.path)")
 
-        // Everything is prepared here, and takes its final place only once it is checked.
-        let files = FileManager.default
-        let staging = root.appending(path: "Artifacts/fetch.\(UUID().uuidString)")
-        let previous = staging.appending(path: "previous")
-        try makeFolder(staging)
-        defer {
-            // Puts the earlier tools back if the new ones did not take their place. If even
-            // that fails, they stay in the staging folder.
-            if isPresent(previous), !isPresent(artifacts) { try? files.moveItem(at: previous, to: artifacts) }
-            if !isPresent(previous) || isPresent(artifacts) { try? files.removeItem(at: staging) }
-        }
-
         func requirePinned(_ file: URL) throws {
             let found = try sha256(of: file)
             guard found == manifest.sha256 else {
@@ -54,29 +42,50 @@ extension Context {
                     """)
             }
         }
-        if isPresent(package) {
-            say("Using the package that is already downloaded.")
-            do {
-                try requirePinned(package)
-            } catch let error as ScriptError {
-                throw ScriptError("\(error)\nIt may be a local rebuild. Move it away to download the pinned package.")
+        try replaceTools { tools in
+            let staging = tools.deletingLastPathComponent()
+            if isPresent(package) {
+                say("Using the package that is already downloaded.")
+                do {
+                    try requirePinned(package)
+                } catch let error as ScriptError {
+                    throw ScriptError("\(error)\nIt may be a local rebuild. Move it away to download the pinned package.")
+                }
+            } else {
+                say("Downloading the package...")
+                let download = staging.appending(path: "download")
+                guard try status(of: "curl", ["-fL", manifest.url, "-o", download.path]) == 0 else {
+                    throw PackageUnavailable(description: "The package could not be downloaded: \(manifest.url)")
+                }
+                try requirePinned(download)
+                try makeFolder(package.deletingLastPathComponent())
+                try FileManager.default.moveItem(at: download, to: package)
             }
-        } else {
-            say("Downloading the package...")
-            let download = staging.appending(path: "download")
-            guard try status(of: "curl", ["-fL", manifest.url, "-o", download.path]) == 0 else {
-                throw PackageUnavailable(description: "The package could not be downloaded: \(manifest.url)")
-            }
-            try requirePinned(download)
-            try makeFolder(package.deletingLastPathComponent())
-            try files.moveItem(at: download, to: package)
+            try run("tar", ["-xzf", package.path, "-C", staging.path])
         }
-
-        let restored = staging.appending(path: Settings.toolFolder)
-        try run("tar", ["-xzf", package.path, "-C", staging.path])
-        try verifyTools(in: restored)
-        if isPresent(artifacts) { try files.moveItem(at: artifacts, to: previous) }
-        try files.moveItem(at: restored, to: artifacts)
         say("\nThe pinned tools are in \(artifacts.path)")
+    }
+
+    /// Replaces the tools in Artifacts with the ones that `make` puts in the folder it is
+    /// given, which does not exist yet, once they are verified. If anything fails, the
+    /// earlier tools stay. Like Build, this is for one run at a time.
+    func replaceTools(verifying: Bool = true, _ make: (URL) throws -> Void) throws {
+        let staging = root.appending(path: "Artifacts/replacing")
+        let previous = staging.appending(path: "previous")
+        func clearUp() throws {
+            // If the earlier tools cannot be put back, they stay in the staging folder.
+            if isPresent(previous), !isPresent(artifacts) { try FileManager.default.moveItem(at: previous, to: artifacts) }
+            try removeIfPresent(staging)
+        }
+        // An earlier run that was killed could not do this itself.
+        try clearUp()
+        try makeFolder(staging)
+        defer { try? clearUp() }
+
+        let tools = staging.appending(path: Settings.toolFolder)
+        try make(tools)
+        if verifying { try verifyTools(in: tools) }
+        if isPresent(artifacts) { try FileManager.default.moveItem(at: artifacts, to: previous) }
+        try FileManager.default.moveItem(at: tools, to: artifacts)
     }
 }

@@ -259,7 +259,7 @@ while (( $# )); do
 done
 print HandBrake >> "$FAKE/builds"
 print -r -- "${GH_TOKEN-}${GITHUB_TOKEN-}${SWIFTRIP_AUTOMATION_TOKEN-}${CPATH-}${LIBRARY_PATH-}${SDKROOT-}" >> "$FAKE/build-settings"
-if [[ -f "$FAKE/fail-build" ]]; then exit 1; fi
+if [[ -f "$FAKE/fail-build" || -f "$FAKE/fail-handbrake" ]]; then exit 1; fi
 if [[ -f "$FAKE/move-main-during-build" ]]; then
     export GIT_DIR="$FAKE_ORIGIN"
     git update-ref refs/heads/main "$(git commit-tree 'main^{tree}' -p main -m Meanwhile)"
@@ -273,6 +273,7 @@ if [[ -f "$FAKE/stage-during-build" ]]; then
     git -C ../../.. add README.md
 fi
 mkdir -p "$build"
+if [[ -f "$FAKE/wrong-handbrake" ]]; then print wrong > "$build/HandBrakeCLI"; exit; fi
 cp "$STAND_INS/HandBrakeCLI" "$build/HandBrakeCLI"
 """
 
