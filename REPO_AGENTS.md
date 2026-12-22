@@ -152,8 +152,9 @@ command here asks for every check on every commit.
 - In the package, `ToolScripts` holds everything the commands do and
   `swiftrip-tools` only starts them. `Commands.swift` alone reads the command line.
   `Settings.swift` holds what every step agrees on, `Release.swift` the versions, pins
-  and names, and `Context.swift` how tools are run. Each other file is one step, and
-  uses those three and the steps before it.
+  and names, `Context.swift` how tools are run, and `Checkout.swift` how this checkout
+  is compared with its commit. Each other file is one step, and uses those four and the
+  steps before it.
 - `Context` is the only way to run another program or to reach a source repository, so
   the tests can replace either. It carries a token in settings, never on a command line.
 - `Upstream Updates` runs the steps of an automatic update as jobs on separate runners,

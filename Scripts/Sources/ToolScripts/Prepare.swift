@@ -52,7 +52,7 @@ extension Context {
         for file in [update.manifest, update.package, update.releaseNotes] { try makeFolder(file.deletingLastPathComponent()) }
 
         // Uncommitted changes add "-dirty", which publishing refuses.
-        let revision = try capture("git", ["-C", root.path, "describe", "--always", "--dirty", "--abbrev=40", "--exclude=*"])
+        let revision = try head(of: root) + (uncommittedChanges().isEmpty ? "" : "-dirty")
         try write(revision + "\n", to: update.toolsRevision)
         try sources.write(to: update.sources)
 

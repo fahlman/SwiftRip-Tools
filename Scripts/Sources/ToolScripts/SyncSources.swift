@@ -31,7 +31,8 @@ extension Context {
             try run("git", ["-C", folder.path, "add", handBrakePatchPath])
             try run("git", ["-C", folder.path, "rm", "-r", "--quiet", "--ignore-unmatch", ".github/workflows"])
             if try status(of: "git", ["-C", folder.path, "diff", "--cached", "--quiet"]) != 0 {
-                try makeCommit("Load libdvdcss from the app, and remove upstream's workflows", in: folder)
+                try run("git", ["-C", folder.path] + automationIdentity
+                    + ["commit", "--quiet", "-m", "Load libdvdcss from the app, and remove upstream's workflows"])
             }
         }
         let made = try head(of: folder)
@@ -121,12 +122,6 @@ extension Context {
     }
 }
 
-extension Context {
-    /// Commits what is staged, or only these files. These scripts write each commit they
-    /// make, so it is from them, whoever runs them.
-    func makeCommit(_ message: String, in folder: URL, only files: [String] = []) throws {
-        try run("git", ["-C", folder.path, "-c", "user.name=SwiftRip upstream automation",
-                        "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-                        "commit", "--quiet", "-m", message, "--"] + files)
-    }
-}
+/// Who these scripts' commits are from. They write each one, whoever runs them.
+let automationIdentity = ["-c", "user.name=SwiftRip upstream automation",
+                          "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com"]
