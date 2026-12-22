@@ -485,6 +485,16 @@ try test("a failed lookup is not treated as absence") { sandbox in
     expect(sandbox.uploads == 0, "nothing is uploaded", result)
 }
 
+try test("repository validation reads committed files") { sandbox in
+    let clean = try run(["Scripts/validate-repo.zsh"], in: sandbox.work)
+    expect(clean.status == 0, "the repository is valid", clean)
+    let notes = sandbox.work.appending(path: "Notes/ArtifactLayout.md")
+    try write(try String(contentsOf: notes, encoding: .utf8) + "A line that ends with a space ", to: notes)
+    try git("commit", "--quiet", "--all", "-m", "Add a line", in: sandbox.work)
+    let result = try run(["Scripts/validate-repo.zsh"], in: sandbox.work)
+    expect(result.status != 0 && result.output.contains("trailing whitespace"), "a committed trailing space is found", result)
+}
+
 try test("a publish whose response is lost is verified and completed") { sandbox in
     try sandbox.set("lose-response")
     let result = try sandbox.publish()
