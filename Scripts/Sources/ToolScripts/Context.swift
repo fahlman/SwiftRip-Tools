@@ -135,12 +135,34 @@ extension Context {
         }
     }
 
+    /// This context with Git signed in to GitHub, and to no other server. Settings carry the
+    /// token because anything on this Mac can read a command line.
+    func signedIn(with token: String) -> Context {
+        let credentials = Data("x-access-token:\(token)".utf8).base64EncodedString()
+        return setting([
+            "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+            "GIT_CONFIG_VALUE_0": "Authorization: Basic \(credentials)",
+        ])
+    }
+
     /// Downloads with curl, and returns what it printed. It stops waiting for a server that
     /// does not answer, or for a download that stalled.
     func download(_ arguments: [String]) throws -> String {
         try request {
             try capture("curl", ["-fL", "--connect-timeout", "20", "--speed-limit", "1", "--speed-time", "20"] + arguments)
         }
+    }
+}
+
+extension Context {
+    /// Writes results to the file that GitHub names, for the workflow's later steps.
+    func tellWorkflow(_ results: KeyValuePairs<String, String>) throws {
+        guard let path = environment["GITHUB_OUTPUT"], !path.isEmpty else { return }
+        if !FileManager.default.fileExists(atPath: path) { FileManager.default.createFile(atPath: path, contents: nil) }
+        let file = try FileHandle(forWritingTo: URL(filePath: path))
+        defer { try? file.close() }
+        try file.seekToEnd()
+        try file.write(contentsOf: Data(results.map { "\($0.key)=\($0.value)\n" }.joined().utf8))
     }
 }
 

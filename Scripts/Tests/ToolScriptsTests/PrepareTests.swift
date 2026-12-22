@@ -17,7 +17,8 @@ struct PrepareTests {
 
     @Test func `a prepared folder holds everything a release needs`() throws {
         let pins = try text(of: sandbox.work.appending(path: "Manifest/sources.json"))
-        let result = try sandbox.prepare()
+        let requests = sandbox.requests
+        let result = try sandbox.update("prepare")
         #expect(result.succeeded, "\(result)")
         let folder = sandbox.work.appending(path: "PreparedToolUpdate")
         let files = try runTool(["find", ".", "-type", "f"], in: folder).output.split(separator: "\n").sorted()
@@ -35,7 +36,7 @@ struct PrepareTests {
         let notes = try text(of: folder.appending(path: "ReleaseNotes/\(release).md"))
         #expect(try notes.contains(manifest.sha256) && notes.contains(sandbox.sourceTag(.handbrake)) && notes.contains(sandbox.sourceTag(.libdvdcss)))
         #expect(try text(of: sandbox.work.appending(path: "Manifest/sources.json")) == pins, "preparing changes no pins")
-        #expect(sandbox.requests.isEmpty, "preparing asks GitHub for nothing")
+        #expect(sandbox.requests == requests, "preparing asks GitHub for nothing")
     }
 
     @Test func `preparing never replaces a folder it did not make`() throws {

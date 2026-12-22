@@ -36,7 +36,7 @@ struct SourceTests {
         let version = tool == .handbrake ? "99.0.0" : "9.9.9"
         if problem == "upstream moved its tag" {
             try git("commit", "--quiet", "--allow-empty", "-m", "Later", in: sandbox.upstream(tool))
-            try git("tag", "--force", version, in: sandbox.upstream(tool))
+            try git("tag", "--annotate", "--force", "-m", "Moved", version, in: sandbox.upstream(tool))
         } else {
             // HandBrake without SwiftRip's changes, and the same libdvdcss files in a commit that is not upstream's.
             let repository = sandbox.swiftRip(tool), tag = try sandbox.sourceTag(tool)
@@ -47,6 +47,21 @@ struct SourceTests {
         let result = try sandbox.updateAutomatically()
         #expect(!result.succeeded && result.output.contains("The \(tool.name) source tag") && !sandbox.isBuilt, "\(result)")
         #expect(try sandbox.sourceTag(tool) == before)
+    }
+
+    @Test(arguments: ["the signature is not valid", "there is no signature", "another release was signed"])
+    func `HandBrake must have signed the release`(problem: String) throws {
+        let upstream = sandbox.upstream(.handbrake)
+        switch problem {
+        case "the signature is not valid": try sandbox.turnOn("unverified")
+        case "there is no signature": try git("tag", "--force", "99.0.0", "HEAD", in: upstream)
+        default:
+            try git("tag", "--annotate", "-m", "Earlier", "98.0.0", "HEAD~1", in: upstream)
+            try git("update-ref", "refs/tags/99.0.0", "refs/tags/98.0.0", in: upstream)
+        }
+        let result = try sandbox.update("sync-sources")
+        #expect(!result.succeeded && result.output.contains("signature on its tag 99.0.0"), "\(result)")
+        #expect(try sandbox.sourceTag(.handbrake).isEmpty && sandbox.sourceTag(.libdvdcss).isEmpty)
     }
 
     @Test func `source tags are pushed only when asked and signed in`() throws {
@@ -97,7 +112,7 @@ struct SourceTests {
     /// Checks for updates when upstream's newest HandBrake release has this tag. The results
     /// are the ones the workflow reads, or empty if the check stopped.
     func check(handbrakeTag: String) throws -> (result: Outcome, outputs: [String: String]) {
-        try place("#!/bin/zsh\nprint -r -- '{\"tag_name\":\"\(handbrakeTag)\"}'", at: sandbox.fake.appending(path: "curl"), executable: true)
+        try place(handbrakeTag, at: sandbox.fake.appending(path: "latest-handbrake"))
         let file = sandbox.root.appending(path: "outputs-\(UUID().uuidString)")
         let result = try sandbox.run("check-updates") { $0.environment["GITHUB_OUTPUT"] = file.path }
         let lines = ((try? text(of: file)) ?? "").split(separator: "\n").map { $0.split(separator: "=", maxSplits: 1).map(String.init) }

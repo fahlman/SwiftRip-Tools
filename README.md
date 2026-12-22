@@ -90,7 +90,7 @@ HandBrake and libdvdcss releases are monitored by:
 swift run --package-path Scripts swiftrip-tools check-updates
 ```
 
-The `Upstream Updates` GitHub Actions workflow runs that check every Monday while it is switched on, and can then also be started manually. `gh api repos/fahlman/SwiftRip-Tools/actions/workflows/upstream-updates.yml --jq .state` prints `active` when it is. When either upstream version is newer than the pinned SwiftRip-Tools version, it creates the matching source tags, applies the single HandBrake app-bundle patch, builds and verifies the Apple silicon package, commits the new pins, publishes the SwiftRip-Tools release tagged at that commit, and only then pushes the pins and dispatches that revision to SwiftRip. It never deletes or moves a release or tag; if one is left half done, the run stops and says how to recover.
+The `Upstream Updates` GitHub Actions workflow runs that check every Monday while it is switched on, and can then also be started manually. `gh api repos/fahlman/SwiftRip-Tools/actions/workflows/upstream-updates.yml --jq .state` prints `active` when it is. When either upstream version is newer than the pinned SwiftRip-Tools version, it checks that HandBrake signed its release, creates the matching source tags with the single HandBrake app-bundle patch, builds and verifies the Apple silicon package, commits the new pins, publishes the SwiftRip-Tools release tagged at that commit, and only then pushes the pins and dispatches that revision to SwiftRip. It never deletes or moves a release or tag; if one is left half done, the run stops and says how to recover.
 
 ## Packaging
 
@@ -106,13 +106,15 @@ Package and release names follow `handbrake-<version>-libdvdcss-<version>-macos-
 
 ## Publishing
 
-Every release is published the same way, by hand or by the automatic update. The `prepare` command builds and packages the tools, and writes the package, its manifest, its source pins and its release notes to `PreparedToolUpdate/`. From the same commit, which must be the latest `main`, this publishes that folder with GitHub CLI:
+Every release is published the same way, by hand or by the automatic update. The `prepare` command builds and packages the tools, and writes the package, its manifest, its source pins and its release notes to `PreparedToolUpdate/`. From the same commit, which must be the latest `main`, this publishes the package in that folder with GitHub CLI:
 
 ```sh
-swift run --package-path Scripts swiftrip-tools publish
+swift run --package-path Scripts swiftrip-tools publish --handbrake-version <version> --libdvdcss-version <version>
 ```
 
-It commits the new pins, publishes the release tagged at that commit, checks it, and then pushes the pins. It stops if the release or its tag already exists. Only the automatic update then notifies SwiftRip. If that fails, it prints the command that sends the notice again.
+It builds nothing. It commits the new pins, publishes the release tagged at that commit, checks it, and then pushes the pins. It stops if the release or its tag already exists. Only the automatic update then notifies SwiftRip. If that fails, it prints the command that sends the notice again.
+
+The automatic update runs these commands as separate jobs, each on its own runner: one tags the sources, one builds the package, and one publishes it. The job that builds has no access to anything that can publish.
 
 ## Source and licenses
 

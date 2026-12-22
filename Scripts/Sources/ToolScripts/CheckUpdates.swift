@@ -1,20 +1,17 @@
 import Foundation
 
 extension Context {
-    /// Compares the pinned versions with the newest upstream releases, and writes the result
-    /// to the file GitHub names in GITHUB_OUTPUT.
+    /// Compares the pinned versions with the newest upstream releases, and tells the
+    /// workflow the result.
     func checkUpstreamUpdates() throws {
         say("Checking pinned upstream tool versions...")
+        try requireTools(["gh", "git"])
         let pinned = try pinnedSources()
 
-        var request = ["-sS", "-H", "Accept: application/vnd.github+json", "-H", "X-GitHub-Api-Version: 2022-11-28"]
-        if let token = environment["GITHUB_TOKEN"], !token.isEmpty { request += ["-H", "Authorization: Bearer \(token)"] }
-        struct LatestRelease: Decodable { var tag_name: String }
-        let answer = try download(request + ["https://api.github.com/repos/HandBrake/HandBrake/releases/latest"])
-        guard let latest = try? JSONDecoder().decode(LatestRelease.self, from: Data(answer.utf8)) else {
-            throw ScriptError("GitHub's answer does not name HandBrake's latest release.")
+        let latest = try request {
+            try capture("gh", ["api", "repos/\(Settings.handBrakeRepository)/releases/latest", "--jq", ".tag_name"])
         }
-        let handbrake = try newest(.handbrake, among: [latest.tag_name], pinned: pinned.handbrake.version)
+        let handbrake = try newest(.handbrake, among: [latest], pinned: pinned.handbrake.version)
 
         let tags = try sourceGit(["ls-remote", "--tags", "--refs", repositories.libdvdcss.upstream])
             .split(separator: "\n").compactMap { $0.split(separator: "\t").last?.trimmingPrefix("refs/tags/") }
@@ -25,17 +22,7 @@ extension Context {
         say("libdvdcss: current \(pinned.libdvdcss.version), latest \(libdvdcss)")
         say(isAvailable ? "Upstream updates are available." : "Pinned upstream tools are up to date.")
 
-        guard let outputs = environment["GITHUB_OUTPUT"], !outputs.isEmpty else { return }
-        if !FileManager.default.fileExists(atPath: outputs) { FileManager.default.createFile(atPath: outputs, contents: nil) }
-        let file = try FileHandle(forWritingTo: URL(filePath: outputs))
-        defer { try? file.close() }
-        try file.seekToEnd()
-        try file.write(contentsOf: Data("""
-            update_available=\(isAvailable)
-            latest_handbrake_version=\(handbrake)
-            latest_libdvdcss_version=\(libdvdcss)
-
-            """.utf8))
+        try tellWorkflow(["update_available": "\(isAvailable)", "latest_handbrake_version": "\(handbrake)", "latest_libdvdcss_version": "\(libdvdcss)"])
     }
 
     /// The newest of these releases, or the pin if none is newer: an update rebuilds both

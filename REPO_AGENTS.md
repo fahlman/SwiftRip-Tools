@@ -81,10 +81,14 @@ options. A command written wrongly does nothing and exits with 64.
 - `check-updates` compares the pins with the newest upstream releases.
 - `prepare` builds and packages a candidate, and writes it with its manifest, release
   notes and source pins to `PreparedToolUpdate/`.
-- `publish` publishes that folder. It is the only code that makes a release: the
-  automatic update runs it too. It stops if the release or its tag exists, and unless
-  the folder was prepared from this checkout's commit, which must be the latest
-  `main`. See Releases before running it, `sync-sources` or `automatic-update`.
+- `check-release` stops unless a release of the given versions could be published from
+  this checkout. It changes nothing.
+- `publish` publishes the package in that folder, and builds nothing. It is the only
+  code that makes a release: the automatic update runs it too. It writes the pins and
+  the release's notes itself. It stops if the release or its tag exists, unless the
+  folder was prepared from this checkout's commit, which must be the latest `main`, and
+  unless its pins are what the source tags name. See Releases before running it,
+  `sync-sources` or `notify-swiftrip`.
 - `swift test --package-path Scripts` tests all of the above, and
   `Scripts/select-xcode.zsh`. The real commands run in throwaway copies of this
   repository, with fakes and local repositories in place of everything remote and
@@ -149,8 +153,12 @@ command here asks for every check on every commit.
   and names, and `Context.swift` how tools are run. Each other file is one step, and
   uses those three and the steps before it.
 - `Context` is the only way to run another program or to reach a source repository, so
-  the tests can replace either. Automation settings reach only the steps that
-  `AutomaticUpdate.swift` gives them to.
+  the tests can replace either. It carries a token in settings, never on a command line.
+- `Upstream Updates` runs the steps of an automatic update as jobs on separate runners,
+  so that whatever a build runs is never near a token that can write. The jobs that tag
+  and publish build nothing, and publishing takes only the package from the build. The
+  tests read that workflow and run its commands with the settings it gives each. Keep
+  every value it passes to a command in `env:`.
 - Packages used: none. The upstream sources are the pinned tags of the
   SwiftRip-HandBrake and SwiftRip-libdvdcss repositories.
 
@@ -186,11 +194,9 @@ This records locations and does not grant authority to install anything:
     reads no switch of its own. Nobody has tested whether that state also stops
     a rerun, or a start by hand on an older branch or tag, and both run their own
     older copy of the workflow. Don't rely on it alone.
-  - `swiftrip-tools automatic-update`, run by hand with a token in
-    `SWIFTRIP_AUTOMATION_TOKEN`: no switch. This is the command the workflow runs. It
-    never reads the workflow's state, so it publishes even while the workflow is
-    disabled.
-  - `swiftrip-tools publish`, run by hand: no switch.
+  - `swiftrip-tools publish`, run by hand: no switch. This is the command the workflow
+    runs. It never reads the workflow's state, so it publishes even while the workflow
+    is disabled.
   - `swiftrip-tools notify-swiftrip`, run by hand: no switch here. It publishes
     nothing in this repository, but it starts a release of SwiftRip unless SwiftRip's
     own workflow is disabled.
@@ -200,7 +206,7 @@ This records locations and does not grant authority to install anything:
   way, before he approves that release. The tests run them with fakes and are safe.
 - `swiftrip-tools sync-sources` publishes no release, but without
   `--dry-run` it pushes source tags to the two forks. It needs the same approval.
-- `Upstream Updates`, or its command, can create source tags, build packages,
+- `Upstream Updates` can create source tags, build packages,
   publish releases, push to `main`, and dispatch updates to SwiftRip. It is not
   a read-only version check. Never assume it is paused: on 2026-12-09 GitHub
   reported it disabled for inactivity, and on 2026-12-10 it reported it active

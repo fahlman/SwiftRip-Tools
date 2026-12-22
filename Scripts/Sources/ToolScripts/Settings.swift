@@ -9,6 +9,7 @@ enum Settings {
 
     static let repository = "fahlman/SwiftRip-Tools"
     static let branch = "main"
+    static let handBrakeRepository = "HandBrake/HandBrake"
     /// The app, which is notified of a new release.
     static let appRepository = "fahlman/SwiftRip"
     /// The app's workflow that reads the notice.
@@ -44,7 +45,7 @@ struct SourceRepositories {
         var swiftRip: String
     }
 
-    var handbrake = Addresses(upstream: "https://github.com/HandBrake/HandBrake.git",
+    var handbrake = Addresses(upstream: "https://github.com/\(Settings.handBrakeRepository).git",
                               swiftRip: "https://github.com/fahlman/SwiftRip-HandBrake.git")
     var libdvdcss = Addresses(upstream: "https://code.videolan.org/videolan/libdvdcss.git",
                               swiftRip: "https://github.com/fahlman/SwiftRip-libdvdcss.git")

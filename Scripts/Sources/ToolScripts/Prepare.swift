@@ -7,13 +7,11 @@ struct PreparedUpdate {
     var release: Release
 
     var manifest: URL { folder.appending(path: "Manifest/swiftrip-tools.json") }
-    var sources: URL { Self.sources(in: folder) }
+    var sources: URL { folder.appending(path: "Manifest/sources.json") }
     var package: URL { folder.appending(path: "Packages/\(release.packageFile)") }
     var releaseNotes: URL { folder.appending(path: "ReleaseNotes/\(release.name).md") }
     /// The commit whose scripts made the package.
     var toolsRevision: URL { folder.appending(path: "tools-revision.txt") }
-
-    static func sources(in folder: URL) -> URL { folder.appending(path: "Manifest/sources.json") }
 }
 
 /// A version to prepare. The commit is nil if nothing pins it yet.
@@ -39,7 +37,7 @@ extension Context {
         say("SwiftRip-Tools prepare update")
         say("Output:  \(folder.path)")
         say("Release: \(release.name)")
-        let sources = ToolSources(handbrake: try resolve(.handbrake, handbrake), libdvdcss: try resolve(.libdvdcss, libdvdcss))
+        let sources = ToolSources(handbrake: try taggedSource(.handbrake, handbrake), libdvdcss: try taggedSource(.libdvdcss, libdvdcss))
 
         // Something may have made the folder during the lookups. Making it then fails, so
         // only a folder this run made is ever used.
@@ -75,7 +73,7 @@ extension Context {
 
     /// The commit that a version's SwiftRip source tag names, which must be the pinned one if
     /// that version is pinned.
-    private func resolve(_ tool: Tool, _ wanted: WantedSource) throws -> PinnedSource {
+    func taggedSource(_ tool: Tool, _ wanted: WantedSource) throws -> PinnedSource {
         let tag = Release.sourceTag(tool, wanted.version)
         let tagged: String?
         do {
@@ -93,7 +91,7 @@ extension Context {
         return PinnedSource(version: wanted.version, commit: found)
     }
 
-    private func releaseNotes(for sources: ToolSources, _ manifest: PackageManifest) -> String {
+    func releaseNotes(for sources: ToolSources, _ manifest: PackageManifest) -> String {
         """
         # HandBrake \(sources.handbrake.version) + libdvdcss \(sources.libdvdcss.version)
 
@@ -154,8 +152,8 @@ extension Context {
         ## Release Flow
 
         `publish` commits both generated manifests, publishes the package release tagged at
-        that commit, and pushes it to SwiftRip-Tools. The automatic update runs it, then
-        sends that revision to SwiftRip for its next release tag.
+        that commit, and pushes it to SwiftRip-Tools. The automatic update then sends that
+        revision to SwiftRip for its next release tag.
 
         """
     }

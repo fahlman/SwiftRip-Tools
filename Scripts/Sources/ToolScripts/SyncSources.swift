@@ -1,18 +1,17 @@
 import Foundation
 
 extension Context {
-    /// Makes sure that each SwiftRip source repository has the tag for this version, and
-    /// returns the commits the tags name. An existing tag is never moved, and must hold just
-    /// what this would make. With no token, a missing tag is made only here and not pushed.
-    func syncSources(handbrake: ReleaseVersion, libdvdcss: ReleaseVersion, pushingWith token: String?) throws -> ToolSources {
+    /// Makes sure that each SwiftRip source repository has the tag for this version. An
+    /// existing tag is never moved, and must hold just what this would make. With no token, a
+    /// missing tag is made only here and not pushed.
+    func syncSources(handbrake: ReleaseVersion, libdvdcss: ReleaseVersion, pushingWith token: String?) throws {
         say("SwiftRip upstream source synchronization")
-        return try withTemporaryFolder { folder in
-            func source(_ tool: Tool, _ version: ReleaseVersion) throws -> PinnedSource {
+        try requireTools(["gh", "git"])
+        try withTemporaryFolder { folder in
+            for (tool, version) in [(Tool.handbrake, handbrake), (.libdvdcss, libdvdcss)] {
                 let commit = try ensureSourceTag(tool, version, in: folder.appending(path: tool.name), pushingWith: token)
                 say("\(tool.name) \(version): \(commit)")
-                return PinnedSource(version: version, commit: commit)
             }
-            return ToolSources(handbrake: try source(.handbrake, handbrake), libdvdcss: try source(.libdvdcss, libdvdcss))
         }
     }
 
@@ -27,12 +26,12 @@ extension Context {
         // libdvdcss is tagged unchanged. HandBrake gets SwiftRip's one patch, and loses the
         // workflows that would run upstream's own builds in SwiftRip's repository.
         if tool == .handbrake {
+            try requireHandBrakeSignature(on: upstream.tag, in: folder)
             try applyAppLibraryPatch(to: folder.appending(path: handBrakePatchPath))
             try run("git", ["-C", folder.path, "add", handBrakePatchPath])
             try run("git", ["-C", folder.path, "rm", "-r", "--quiet", "--ignore-unmatch", ".github/workflows"])
             if try status(of: "git", ["-C", folder.path, "diff", "--cached", "--quiet"]) != 0 {
-                try run("git", ["-C", folder.path, "-c", "user.name=\(automationName)", "-c", "user.email=\(automationEmail)",
-                                "commit", "--quiet", "-m", "Load libdvdcss from the app, and remove upstream's workflows"])
+                try makeCommit("Load libdvdcss from the app, and remove upstream's workflows", in: folder)
             }
         }
         let made = try head(of: folder)
@@ -56,12 +55,8 @@ extension Context {
         }
 
         if let token {
-            let credentials = Data("x-access-token:\(token)".utf8).base64EncodedString()
             // Pushing the same commit to the same tag again changes nothing.
-            _ = try setting([
-                "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.extraheader",
-                "GIT_CONFIG_VALUE_0": "Authorization: Basic \(credentials)",
-            ]).sourceGit(["-C", folder.path, "push", "--quiet", ours, "HEAD:refs/tags/\(tag)"])
+            _ = try signedIn(with: token).sourceGit(["-C", folder.path, "push", "--quiet", ours, "HEAD:refs/tags/\(tag)"])
         } else {
             say("Not pushed: \(tag)")
         }
@@ -91,6 +86,19 @@ extension Context {
         }
     }
 
+    /// HandBrake signs its release tags, and GitHub checks the signatures. GitHub is asked
+    /// about the very tag that was fetched, which also says what release it was signed for.
+    /// libdvdcss has no such check: its server is not GitHub.
+    private func requireHandBrakeSignature(on tag: String, in folder: URL) throws {
+        let fetched = try capture("git", ["-C", folder.path, "rev-parse", "FETCH_HEAD"])
+        let answer = try? request {
+            try capture("gh", ["api", "repos/\(Settings.handBrakeRepository)/git/tags/\(fetched)", "--jq", #""\(.verification.verified) \(.tag)""#])
+        }
+        guard answer == "true \(tag)" else {
+            throw ScriptError("GitHub did not confirm HandBrake's signature on its tag \(tag) (\(fetched)). No source tag was made.")
+        }
+    }
+
     /// Makes HandBrake's own patch load libdvdcss from the app instead of /usr/local/lib.
     func applyAppLibraryPatch(to file: URL) throws {
         try requireFile(file, "HandBrake libdvdread patch")
@@ -113,6 +121,12 @@ extension Context {
     }
 }
 
-/// Who the automatic update's commits are from.
-let automationName = "SwiftRip upstream automation"
-let automationEmail = "41898282+github-actions[bot]@users.noreply.github.com"
+extension Context {
+    /// Commits what is staged, or only these files. These scripts write each commit they
+    /// make, so it is from them, whoever runs them.
+    func makeCommit(_ message: String, in folder: URL, only files: [String] = []) throws {
+        try run("git", ["-C", folder.path, "-c", "user.name=SwiftRip upstream automation",
+                        "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+                        "commit", "--quiet", "-m", message, "--"] + files)
+    }
+}
