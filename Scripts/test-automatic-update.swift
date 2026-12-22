@@ -44,6 +44,7 @@ while (( $# )); do
     shift
 done
 version="$(swiftrip_tools_package_version $handbrake $libdvdcss)"
+print -r -- "${GH_TOKEN-}${GITHUB_TOKEN-}${SWIFTRIP_AUTOMATION_TOKEN-}" > "$FAKE_GH/prepare-settings"
 mkdir -p "$output/Manifest" "$output/ReleaseNotes" "$output/Packages"
 print -r -- "package" > "$output/Packages/fake.tar.gz"
 sha="$(sha256_file "$output/Packages/fake.tar.gz")"
@@ -384,6 +385,7 @@ try test("the release, branch, and notification share one recorded commit") { sa
     expect(tagged == head, "the tag names the pushed commit", result)
     expect(sandbox.draft() == "false", "the release is published", result)
     expect(sandbox.contents("dispatch.json").contains(tagged), "SwiftRip receives the tagged commit", result)
+    expect(sandbox.contents("prepare-settings") == "\n", "preparing gets only the settings it uses", result)
 
     let manifest = try sandbox.file("Manifest/swiftrip-tools.json", at: tagged)
     let sha = sandbox.contents("releases/101/assets").split(separator: ":").last!.trimmingCharacters(in: .whitespacesAndNewlines)
