@@ -154,7 +154,7 @@ struct PublishTests {
         #expect(try git("rev-parse", "\(tagged)^", in: sandbox.origin) == head)
     }
 
-    @Test func `only the package is taken from a prepared folder`() throws {
+    @Test func `only the package and its library list are taken from a prepared folder`() throws {
         try sandbox.makeSourceTags()
         let prepared = try sandbox.update("prepare")
         #expect(prepared.succeeded, "\(prepared)")
@@ -168,6 +168,7 @@ struct PublishTests {
         #expect(result.succeeded, "\(result)")
         let manifest = try sandbox.file("Manifest/swiftrip-tools.json", at: sandbox.releaseTag())
         #expect(try !manifest.contains("Added by hand") && !sandbox.file("Manifest/sources.json", at: sandbox.releaseTag()).contains("Added by hand"))
+        #expect(try sandbox.file("LIBRARY_LICENSES.md", at: sandbox.releaseTag()).contains("Stand-in terms"))
         let checksum = try #require(manifest.firstMatch(of: #/"sha256": "([0-9a-f]{64})"/#)?.1)
         #expect(sandbox.recorded("log").contains("SHA-256: `\(checksum)`") && !sandbox.recorded("log").contains("Added by hand"))
     }
