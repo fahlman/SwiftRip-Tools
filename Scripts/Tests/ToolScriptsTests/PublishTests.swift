@@ -175,7 +175,8 @@ struct PublishTests {
         let automatic = try sandbox.updateAutomatically()
         #expect(automatic.succeeded, "\(automatic)")
         let tagged = try sandbox.releaseTag()
-        #expect(try git("diff", "--name-only", head, tagged, in: sandbox.origin) == "Manifest/sources.json\nManifest/swiftrip-tools.json")
+        #expect(try git("diff", "--name-only", head, tagged, in: sandbox.origin)
+                == "LIBRARY_LICENSES.md\nManifest/sources.json\nManifest/swiftrip-tools.json")
         #expect(try git("rev-parse", "\(tagged)^", in: sandbox.origin) == head)
     }
 
