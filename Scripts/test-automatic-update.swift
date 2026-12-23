@@ -8,6 +8,7 @@
 import Foundation
 
 let releaseTag = "handbrake-99.0.0-libdvdcss-9.9.9-macos-27.0"
+let packageName = "swiftrip-tools-macos-arm64-\(releaseTag).tar.gz"
 let handbrakeCommit = String(repeating: "1", count: 40)
 let libdvdcssCommit = String(repeating: "2", count: 40)
 let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -45,14 +46,16 @@ while (( $# )); do
     shift
 done
 version="$(swiftrip_tools_package_version $handbrake $libdvdcss)"
-print -r -- "${GH_TOKEN-}${GITHUB_TOKEN-}${SWIFTRIP_AUTOMATION_TOKEN-}" > "$FAKE_GH/prepare-settings"
+name="$(swiftrip_tools_artifact_name $version)"
 mkdir -p "$output/Manifest" "$output/ReleaseNotes" "$output/Packages"
-print -r -- "package" > "$output/Packages/fake.tar.gz"
-sha="$(sha256_file "$output/Packages/fake.tar.gz")"
-url="https://github.com/fahlman/SwiftRip-Tools/releases/download/$version/fake.tar.gz"
-print -r -- "{\\"version\\":\\"$version\\",\\"artifactName\\":\\"fake.tar.gz\\",\\"url\\":\\"$url\\",\\"sha256\\":\\"$sha\\"}" > "$output/Manifest/swiftrip-tools.json"
+print -r -- "${FAKE_PACKAGE:-package}" > "$output/Packages/$name"
+sha="$(sha256_file "$output/Packages/$name")"
+url="https://github.com/fahlman/SwiftRip-Tools/releases/download/$version/$name"
+print -r -- "{\\"toolsRevision\\":\\"$(git -C "${0:A:h}" rev-parse HEAD)\\",\\"handbrake\\":{\\"version\\":\\"$handbrake\\",\\"tag\\":\\"swiftrip-handbrake-$handbrake\\",\\"commit\\":\\"\(handbrakeCommit)\\"},\\"libdvdcss\\":{\\"version\\":\\"$libdvdcss\\",\\"tag\\":\\"swiftrip-libdvdcss-$libdvdcss\\",\\"commit\\":\\"\(libdvdcssCommit)\\"}}" > "$output/sources.json"
+print -r -- "{\\"version\\":\\"$version\\",\\"artifactName\\":\\"$name\\",\\"url\\":\\"$url\\",\\"sha256\\":\\"$sha\\"}" > "$output/Manifest/swiftrip-tools.json"
 print -r -- "notes" > "$output/ReleaseNotes/$version.md"
 print -r -- "the archives that a build of commit \\`\(handbrakeCommit)\\` downloaded" > "$output/LIBRARY_LICENSES.md"
+print -r -- "${GH_TOKEN-}${GITHUB_TOKEN-}${SWIFTRIP_AUTOMATION_TOKEN-}" > "$FAKE_GH/prepare-settings"
 if [[ -f "$FAKE_GH/move-main-during-build" ]]; then
     export GIT_DIR="$FAKE_ORIGIN"
     git update-ref refs/heads/main "$(git commit-tree 'main^{tree}' -p main -m Meanwhile)"
@@ -98,24 +101,6 @@ move_main() {
     git -C "$copy" commit --quiet -a -m "Raise the minimum macOS"
     git -C "$copy" push --quiet origin main
 }
-
-# The manual script's commands. As in gh, only --clobber replaces a file.
-if [[ "$1" == release ]]; then
-    folder="$FAKE_GH/releases/303"
-    case $2 in
-        view) [[ -d "$folder" && "$(tag_of 303)" == "$3" ]]; exit ;;
-        create) add_release 303 "$3" false ;;
-        upload)
-            if [[ "$*" != *--clobber* ]] && grep -q "^${4:t} " "$folder/assets"; then
-                print -r -- "asset under the same name already exists: [${4:t}]" >&2
-                exit 1
-            fi ;;
-        *) exit 64 ;;
-    esac
-    print -r -- "${4:t} sha256:$(shasum -a 256 "$4" | awk '{print $1}')" > "$folder/assets"
-    if on lost-response; then exit 1; fi
-    exit 0
-fi
 
 [[ "$1" == api ]] || exit 64
 shift
@@ -281,27 +266,42 @@ struct Sandbox {
         try git("push", "--quiet", "origin", "main", in: work)
     }
 
+    /// What the scripts need to use the fake `gh` and its switches.
+    var fakes: [String: String] {
+        ["PATH": fake.path + ":" + (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"),
+         "FAKE_GH": fake.path,
+         "FAKE_ORIGIN": origin.path]
+    }
+
     func publish(handbrake: String = "99.0.0", libdvdcss: String = "9.9.9", in directory: URL? = nil) throws -> Result {
         try run(
             ["Scripts/automatic-upstream-update.zsh",
              "--handbrake-version", handbrake,
              "--libdvdcss-version", libdvdcss],
             in: directory ?? work,
-            environment: [
-                "PATH": fake.path + ":" + (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"),
-                "FAKE_GH": fake.path,
-                "FAKE_ORIGIN": origin.path,
-                "SWIFTRIP_AUTOMATION_TOKEN": "fake",
-                "SWIFTRIP_TOOLS_BRANCH": "main",
-            ]
+            environment: fakes.merging(["SWIFTRIP_AUTOMATION_TOKEN": "fake", "SWIFTRIP_TOOLS_BRANCH": "main"]) { _, new in new }
         )
     }
 
+    /// The two steps a person runs, with the stand-in for preparing.
+    func prepareByHand(in directory: URL? = nil, contents: String = "package") throws -> Result {
+        try run(
+            ["Scripts/prepare-tool-update.zsh", "--handbrake-version", "99.0.0", "--libdvdcss-version", "9.9.9",
+             "--output-dir", "PreparedToolUpdate"],
+            in: directory ?? work,
+            environment: fakes.merging(["FAKE_PACKAGE": contents]) { _, new in new }
+        )
+    }
+    func publishByHand(in directory: URL? = nil) throws -> Result {
+        try run(["Scripts/publish-swiftrip-tools.zsh"], in: directory ?? work, environment: fakes)
+    }
+
     /// Runs again the way the next scheduled job would, from a new checkout.
-    func publishFromFreshCheckout() throws -> Result {
+    func publishFromFreshCheckout() throws -> Result { try publish(in: freshCheckout()) }
+    func freshCheckout() throws -> URL {
         let checkout = root.appending(path: "fresh-\(UUID().uuidString)")
         try git("clone", "--quiet", origin.path, checkout.path, in: root)
-        return try publish(in: checkout)
+        return checkout
     }
 
     func set(_ name: String) throws { try write("", to: fake.appending(path: name)) }
@@ -838,34 +838,63 @@ try test("an existing release tag is never reused") { sandbox in
     expect(sandbox.uploads == 0, "nothing is uploaded", result)
 }
 
-try test("publishing by hand never replaces a published file") { sandbox in
-    func publishByHand(_ contents: String) throws -> Result {
-        let package = sandbox.work.appending(path: "Packages/fake.tar.gz")
-        try write(contents, to: package)
-        let sha = try run(["shasum", "-a", "256", package.path], in: sandbox.work).output.prefix(64)
-        let url = "https://github.com/fahlman/SwiftRip-Tools/releases/download/\(releaseTag)/fake.tar.gz"
-        try write(#"{"artifactName":"fake.tar.gz","url":"\#(url)","sha256":"\#(sha)"}"#,
-                  to: sandbox.work.appending(path: "Manifest/swiftrip-tools.json"))
-        return try run(["Scripts/publish-swiftrip-tools.zsh"], in: sandbox.work, environment: [
-            "PATH": sandbox.fake.path + ":" + (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"),
-            "FAKE_GH": sandbox.fake.path,
-        ])
+try test("publishing by hand follows the same steps") { sandbox in
+    let prepared = try sandbox.prepareByHand()
+    expect(prepared.status == 0, "preparing succeeds", prepared)
+    let result = try sandbox.publishByHand()
+    expect(result.status == 0, "publishing succeeds", result)
+    let tagged = try sandbox.tagCommit()
+    let head = try sandbox.head()
+    expect(tagged == head, "the tag names the pushed commit", result)
+    expect(sandbox.draft() == "false", "the release is published", result)
+    let manifest = try sandbox.file("Manifest/swiftrip-tools.json", at: tagged)
+    let sha = sandbox.contents("releases/101/assets").split(separator: ":").last!.trimmingCharacters(in: .whitespacesAndNewlines)
+    expect(manifest.contains(releaseTag) && manifest.contains(sha), "the manifest pins the uploaded package", result)
+    let handbrake = try sandbox.file("Scripts/build-handbrakecli.zsh", at: tagged)
+    expect(handbrake.contains(handbrakeCommit), "the source pin is current", result)
+    expect(!sandbox.dispatched, "only the automatic update notifies SwiftRip", result)
+
+    // The same versions built again, from a new checkout.
+    let published = sandbox.contents("releases/101/assets")
+    let fresh = try sandbox.freshCheckout()
+    let rebuilt = try sandbox.prepareByHand(in: fresh, contents: "rebuilt package")
+    expect(rebuilt.status == 0, "preparing again succeeds", rebuilt)
+    let refused = try sandbox.publishByHand(in: fresh)
+    expect(refused.status != 0 && refused.output.contains("not confirmed absent"), "the rebuild is refused", refused)
+    expect(sandbox.contents("releases/101/assets") == published, "the published file is unchanged", refused)
+    let after = try sandbox.head()
+    expect(after == head, "the branch is untouched", refused)
+}
+
+try test("a prepared folder that disagrees with itself is not published") { sandbox in
+    let folder = sandbox.work.appending(path: "PreparedToolUpdate")
+    func expectRefused(_ why: String, _ change: () throws -> Void) throws {
+        let prepared = try sandbox.prepareByHand()
+        expect(prepared.status == 0, "preparing succeeds", prepared)
+        try change()
+        let head = try sandbox.head()
+        let result = try sandbox.publishByHand()
+        try expectStopped(sandbox, result, head: head)
+        expect(sandbox.contents("log").isEmpty, "\(why) is refused before GitHub is asked anything", result)
     }
-
-    let first = try publishByHand("package")
-    let published = sandbox.contents("releases/303/assets")
-    expect(first.status == 0 && published.hasPrefix("fake.tar.gz sha256:"), "a new release is published", first)
-    let rebuilt = try publishByHand("rebuilt package")
-    expect(rebuilt.status != 0 && rebuilt.output.contains("No published file was replaced"), "the rebuild is refused", rebuilt)
-    expect(sandbox.contents("releases/303/assets") == published, "the published file is unchanged", rebuilt)
-
-    // GitHub stores a file the release lacks, but gh never hears back.
-    try write("", to: sandbox.fake.appending(path: "releases/303/assets"))
-    try write("", to: sandbox.fake.appending(path: "lost-response"))
-    let unconfirmed = try publishByHand("package")
-    expect(sandbox.contents("releases/303/assets") == published, "the file was stored", unconfirmed)
-    expect(unconfirmed.status != 0 && unconfirmed.output.contains("could not be confirmed"),
-           "the script does not say it is absent", unconfirmed)
+    try expectRefused("another package") {
+        try write("another package", to: folder.appending(path: "Packages/\(packageName)"))
+    }
+    try expectRefused("a manifest for another release") {
+        try FileManager.default.removeItem(at: folder.appending(path: "Manifest/swiftrip-tools.json"))
+        try FileManager.default.copyItem(at: sandbox.work.appending(path: "Manifest/swiftrip-tools.json"),
+                                         to: folder.appending(path: "Manifest/swiftrip-tools.json"))
+    }
+    try expectRefused("a folder prepared from an earlier commit") {
+        try git("commit", "--quiet", "--allow-empty", "-m", "Later", in: sandbox.work)
+        try git("push", "--quiet", "origin", "main", in: sandbox.work)
+    }
+    try expectRefused("a folder without its sources") {
+        try FileManager.default.removeItem(at: folder.appending(path: "sources.json"))
+    }
+    try expectRefused("a folder without its library list") {
+        try FileManager.default.removeItem(at: folder.appending(path: "LIBRARY_LICENSES.md"))
+    }
 }
 
 for mismatched in ["HandBrake", "libdvdcss"] {

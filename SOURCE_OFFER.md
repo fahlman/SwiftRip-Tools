@@ -68,9 +68,10 @@ Package a rebuilt artifact set:
 Scripts/package-swiftrip-tools.zsh
 ```
 
-Publish package assets to the GitHub release named by the manifests:
+Prepare a package set with its manifest, release notes, and source pins, then publish it:
 
 ```sh
+Scripts/prepare-tool-update.zsh
 Scripts/publish-swiftrip-tools.zsh
 ```
 
@@ -78,7 +79,7 @@ Scripts/publish-swiftrip-tools.zsh
 
 The releases below were published before Intel builds were retired. Their packages, Intel and Apple silicon, stay available unchanged. Rebuild a package from the commit listed for its release, not from the release tag. That commit first recorded the package's SHA-256 in `Manifest/`, and its build scripts pin the sources listed. For the Intel package, run `Scripts/bootstrap-tools.zsh --force --arch x86_64` there.
 
-For a later release, check its release tag first. At that commit, `Manifest/swiftrip-tools.json` must have the SHA-256 of the package you have, and the build scripts must pin the versions in its name. The automatic update makes sure of both for its own releases. If either differs, as it can for a release published by hand, don't rebuild from the tag. Use the verified commit listed for that release here; every release published by hand needs such an entry.
+For a later release, check its release tag first. At that commit, `Manifest/swiftrip-tools.json` must have the SHA-256 of the package you have, and the build scripts must pin the versions in its name. `Scripts/publish-swiftrip-tools.zsh` makes sure of both for every release it publishes. If either differs, don't rebuild from the tag. Use the verified commit listed for that release here; a release published any other way needs such an entry.
 
 - `handbrake-1.11.2-libdvdcss-1.6.0`
   - **Rebuild from:** `75e00ec5bc50c790122712f8e41ee03552718ffc`.

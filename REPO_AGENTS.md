@@ -82,10 +82,14 @@ versions here are observations, not artifact pins.
 - `Scripts/build-swiftrip-tools.zsh` builds both tools from source and verifies
   them. This Mac lacks the build tools, so build on GitHub instead:
   `gh workflow run prepare-tool-update.yml --ref <branch> -f handbrake_version=<version>`.
-- `Scripts/package-swiftrip-tools.zsh` packages completed builds;
-  `Scripts/publish-swiftrip-tools.zsh` publishes them. Packaging or publication
-  is distinct from source validation. The publish script stops instead of
-  replacing a file the release already has.
+- `Scripts/package-swiftrip-tools.zsh` packages completed builds. Packaging or
+  publication is distinct from source validation.
+- `Scripts/prepare-tool-update.zsh` builds and packages a candidate, and writes it
+  with its manifest, release notes and source pins to `PreparedToolUpdate/`.
+- `Scripts/publish-swiftrip-tools.zsh` publishes that folder. It is the only code
+  that makes a release: the automatic update runs it too. It stops if the release
+  or its tag exists, and unless the folder was prepared from this checkout's
+  commit, which must be the latest `main`. See Releases before running it.
 - Launch: none. The tools run inside SwiftRip.
 
 ## Checks
