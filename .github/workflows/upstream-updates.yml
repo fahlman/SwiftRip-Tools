@@ -50,6 +50,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 60
     permissions:
+      actions: read # For the rules of the release environment.
       contents: write # Only a token that can write sees draft releases.
 
     steps:
@@ -116,14 +117,17 @@ jobs:
           path: PreparedToolUpdate
           if-no-files-found: error
 
-  # On a runner that built nothing. If this fails before it makes a draft, rerunning only the
-  # failed job publishes the same package.
+  # On a runner that built nothing, once the environment's reviewer approves it. Every release
+  # waits here. If this fails before it makes a draft, rerunning only the failed job publishes
+  # the same package, after another approval.
   publish:
     name: Publish Updated Tools
     needs: [check, build]
+    environment: release
     runs-on: xcode-27
     timeout-minutes: 30
     permissions:
+      actions: read # For the rules of the release environment.
       contents: write
 
     steps:

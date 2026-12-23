@@ -397,6 +397,9 @@ case "$method $url" in
         tag="$(git -C "${FAKE:h}/upstream/HandBrake" cat-file tag "${url##*/}")" || exit 1
         if on unverified; then verified=false; else verified=true; fi
         print -r -- "$verified $(sed -n 's/^tag //p' <<< "$tag")" ;;
+    "GET repos/fahlman/SwiftRip-Tools/environments/release")
+        on no-environment && exit 1
+        if on no-reviewer; then print 0; else print 1; fi ;;
     "GET repos/fahlman/SwiftRip/actions/workflows/consume-tool-update.yml")
         if on receiver-off; then print disabled_manually; else print active; fi ;;
     "POST repos/fahlman/SwiftRip/dispatches")

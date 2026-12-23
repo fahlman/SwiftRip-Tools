@@ -24,6 +24,7 @@ struct Publisher {
     func requirePublishable() throws {
         try context.requireTools(["gh", "git"])
         _ = try requireLatestBranch()
+        try requireApproval()
         try requireUnpublishedRelease()
     }
 
@@ -35,6 +36,7 @@ struct Publisher {
         let start = try requireLatestBranch()
         let update = PreparedUpdate(folder: folder, release: release)
         let (sources, manifest) = try check(update, preparedFrom: start)
+        try requireApproval()
         try requireUnpublishedRelease()
         context.say("SwiftRip-Tools publish")
         context.say("Release: \(release.name)")
@@ -169,6 +171,19 @@ struct Publisher {
                 """)
         }
         return revision
+    }
+
+    /// A job that names an environment waits only if the environment has a reviewer. GitHub
+    /// makes one that is missing, without any, so the name alone holds nothing.
+    private func requireApproval() throws {
+        let environment = "repos/\(Settings.repository)/environments/\(Settings.releaseEnvironment)"
+        let rules = #"[.protection_rules[] | select(.type == "required_reviewers") | .reviewers[]] | length"#
+        guard let answer = try? api(environment, "--jq", rules), let reviewers = Int(answer), reviewers > 0 else {
+            throw ScriptError("""
+                The \(Settings.releaseEnvironment) environment is not confirmed to need a reviewer's approval.
+                Nothing was published. See Releases in REPO_AGENTS.md.
+                """)
+        }
     }
 
     private func requireUnpublishedRelease() throws {

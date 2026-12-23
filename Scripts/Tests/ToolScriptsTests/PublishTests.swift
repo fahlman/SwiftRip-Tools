@@ -101,6 +101,31 @@ struct PublishTests {
 
     // MARK: Before anything is published
 
+    @Test func `an automatic update waits for approval once it is built`() throws {
+        let result = try sandbox.updateAutomatically(isApproved: false)
+        #expect(result.succeeded && sandbox.isBuilt, "\(result)")
+        #expect(try sandbox.draft().isEmpty && sandbox.releaseTag().isEmpty && sandbox.head() == head)
+        #expect(!sandbox.isSwiftRipNotified)
+    }
+
+    @Test(arguments: ["no-environment", "no-reviewer"])
+    func `nothing is tagged, built or published unless releases need approval`(fault: String) throws {
+        try sandbox.turnOn(fault)
+        let result = try sandbox.updateAutomatically()
+        try expectStopped(result)
+        #expect(try sandbox.sourceTag(.handbrake).isEmpty && !sandbox.isBuilt && sandbox.draft().isEmpty, "\(result)")
+    }
+
+    @Test func `publishing checks again that releases need approval`() throws {
+        try sandbox.makeSourceTags()
+        let prepared = try sandbox.update("prepare")
+        #expect(prepared.succeeded, "\(prepared)")
+        try sandbox.turnOn("no-reviewer")
+        let result = try sandbox.update("publish")
+        try expectStopped(result)
+        #expect(try result.output.contains("reviewer's approval") && sandbox.draft().isEmpty && sandbox.releaseTag().isEmpty)
+    }
+
     @Test(arguments: ["with an edited file", "with an edited file marked assume-unchanged", "with an edited file marked skip-worktree",
                       "with a new file", "with a commit of its own", "whose state cannot be read", "behind the branch"])
     func `only the branch's latest commit is ever published`(checkout: String) throws {

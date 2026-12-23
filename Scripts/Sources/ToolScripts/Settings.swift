@@ -9,6 +9,8 @@ enum Settings {
 
     static let repository = "fahlman/SwiftRip-Tools"
     static let branch = "main"
+    /// The GitHub environment of the job that publishes. Its reviewer approves each release.
+    static let releaseEnvironment = "release"
     static let handBrakeRepository = "HandBrake/HandBrake"
     /// The app, which is notified of a new release.
     static let appRepository = "fahlman/SwiftRip"
