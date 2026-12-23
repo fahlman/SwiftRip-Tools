@@ -44,7 +44,7 @@ struct RepositoryTests {
         let list = sandbox.work.appending(path: "LIBRARY_LICENSES.md"), pinned = try sandbox.context(output: .nullDevice).pinnedSources().handbrake.commit
         try place(text(of: list).replacing(pinned, with: String(repeating: "1", count: 40)), at: list)
         let result = try sandbox.run("validate")
-        #expect(!result.succeeded && result.output.contains("doesn't name the libraries"), "\(result)")
+        #expect(!result.succeeded && result.output.contains("not a list of the libraries"), "\(result)")
     }
 
     @Test func `validation finds a broken shell script`() throws {
