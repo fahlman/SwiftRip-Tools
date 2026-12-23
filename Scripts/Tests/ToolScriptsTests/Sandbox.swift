@@ -53,6 +53,7 @@ final class Sandbox {
                 try place(fakeConfigure, at: source.appending(path: "configure"), executable: true)
                 try place(#"+  #define CSS_USR_LOCAL_LIB "/usr/local/lib/libdvdcss.2.dylib""#, at: source.appending(path: handBrakePatchPath))
                 try place("on: push", at: source.appending(path: ".github/workflows/build.yml"))
+                try place("LIBDVDNAV.FETCH.url = https://example.invalid/\(standInLibrary)\n", at: source.appending(path: "contrib/libdvdnav/module.defs"))
             case .libdvdcss:
                 try place("original", at: source.appending(path: "meson.build"))
             }
@@ -117,13 +118,20 @@ final class Sandbox {
         try run("prepare", "--handbrake-version", "99.0.0", "--libdvdcss-version", "9.9.9", in: directory)
     }
 
-    /// Pins both tools at their SwiftRip tags' commits, or at others.
+    /// Pins both tools at their SwiftRip tags' commits, or at others, with the list that a
+    /// build of that HandBrake writes.
     func pin(handbrake: String? = nil, libdvdcss: String? = nil) throws {
         func source(_ tool: Tool, _ version: String, _ commit: String?) throws -> PinnedSource {
             PinnedSource(version: try #require(ReleaseVersion(version)), commit: try commit ?? sourceTag(tool))
         }
-        try ToolSources(handbrake: source(.handbrake, "99.0.0", handbrake), libdvdcss: source(.libdvdcss, "9.9.9", libdvdcss))
-            .write(to: work.appending(path: "Manifest/sources.json"))
+        let sources = try ToolSources(handbrake: source(.handbrake, "99.0.0", handbrake), libdvdcss: source(.libdvdcss, "9.9.9", libdvdcss))
+        try sources.write(to: work.appending(path: "Manifest/sources.json"))
+        try withTemporaryFolder { built in
+            try makeFolder(built.appending(path: "download"))
+            try FileManager.default.copyItem(at: upstream(.handbrake).appending(path: "contrib"), to: built.appending(path: "contrib"))
+            try FileManager.default.copyItem(at: standIns.get().appending(path: standInLibrary), to: built.appending(path: "download/\(standInLibrary)"))
+            try place(context(output: .nullDevice).libraryList(of: sources.handbrake, builtIn: built), at: work.appending(path: "LIBRARY_LICENSES.md"))
+        }
     }
 
     // MARK: Looking at the results
@@ -213,6 +221,16 @@ func place(_ text: String, at file: URL, executable: Bool = false) throws {
 
 func text(of file: URL) throws -> String { try String(contentsOf: file, encoding: .utf8) }
 
+/// Makes a library's source archive, with every file in one folder, as real ones have.
+func makeArchive(of files: [String: String], at archive: URL) throws {
+    try withTemporaryFolder { folder in
+        for (path, text) in files { try place(text, at: folder.appending(path: "top/\(path)")) }
+        try makeFolder(archive.deletingLastPathComponent())
+        let result = try runTool(["tar", "-czf", archive.path, "-C", folder.path, "top"], in: folder)
+        guard result.succeeded else { throw ScriptError("Could not make \(archive.lastPathComponent): \(result)") }
+    }
+}
+
 // MARK: - Stand-ins for the tools
 
 func compile(_ source: String, to file: URL, slices: [String] = ["arm64"], options: [String] = []) throws {
@@ -237,13 +255,17 @@ func compileLibdvdcss(in folder: URL, slices: [String] = ["arm64"], options: [St
                 options: ["-dynamiclib", "-install_name", "@rpath/libdvdcss.2.dylib"] + options)
 }
 
-/// Small binaries that pass verification, compiled once for every test. None is ever run.
-/// They stay in the temporary folder, which macOS empties.
+/// The only library that the stand-in HandBrake downloads.
+let standInLibrary = "libdvdnav-7.0.0.tar.gz"
+
+/// Small binaries that pass verification, compiled once for every test, and that library.
+/// No binary is ever run. They stay in the temporary folder, which macOS empties.
 let standIns = Result {
     let folder = FileManager.default.temporaryDirectory.appending(path: "swiftrip-tools-stand-ins-\(UUID().uuidString)")
     try makeFolder(folder)
     try compileHandBrakeCLI(in: folder)
     try compileLibdvdcss(in: folder)
+    try makeArchive(of: ["COPYING": "Stand-in terms\n"], at: folder.appending(path: standInLibrary))
     return folder
 }
 
@@ -278,7 +300,8 @@ if [[ -f "$FAKE/hide-during-build" ]]; then
     print Meanwhile >> ../../../Scripts/select-xcode.zsh
     git -C ../../.. update-index --assume-unchanged Scripts/select-xcode.zsh
 fi
-mkdir -p "$build"
+mkdir -p "$build" download
+cp "$STAND_INS/\(standInLibrary)" download
 if [[ -f "$FAKE/wrong-handbrake" ]]; then print wrong > "$build/HandBrakeCLI"; exit; fi
 cp "$STAND_INS/HandBrakeCLI" "$build/HandBrakeCLI"
 """
