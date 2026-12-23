@@ -81,4 +81,17 @@ cp "$ARCH_BUILD_DIR/HandBrakeCLI" "$ARTIFACTS_DIR/HandBrakeCLI"
 
 echo ""
 echo "Built artifact: $ARTIFACTS_DIR/HandBrakeCLI"
+
+echo "Listing the libraries built into it..."
+LIBRARY_LICENSES="$BUILD_DIR/LIBRARY_LICENSES.md"
+swift -swift-version 6 "$SCRIPT_DIR/write-library-licenses.swift" \
+    "$HANDBRAKE_SOURCE_DIR" "$HANDBRAKE_VERSION" "$LIBRARY_LICENSES"
+if [[ "$HANDBRAKE_COMMIT" == "$(json_value "$PINNED_SOURCES_FILE" handbrake.commit)" ]] \
+    && ! cmp -s "$ROOT_DIR/LIBRARY_LICENSES.md" "$LIBRARY_LICENSES"; then
+    echo "ERROR: LIBRARY_LICENSES.md doesn't match the libraries in this build." >&2
+    echo "Compare it with: $LIBRARY_LICENSES" >&2
+    exit 1
+fi
+
+echo ""
 echo "HandBrakeCLI build complete."

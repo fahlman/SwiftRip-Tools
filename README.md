@@ -12,7 +12,7 @@ SwiftRip.app should consume finished artifacts from this workspace rather than r
 
 ## Current package
 
-Two files record what is current, and nothing else repeats them:
+Two files record what is current. Only `LIBRARY_LICENSES.md`, which a build writes, repeats any of it:
 
 - `Manifest/swiftrip-tools.json` names the published package, its download address, and its SHA-256.
 - `Manifest/sources.json` gives the version of HandBrake and of libdvdcss, and the exact commit each is built from.
@@ -119,6 +119,7 @@ It commits the new pins, publishes the release tagged at that commit, checks it,
 - `LICENSE` covers SwiftRip-Tools under GPLv2.
 - `SOURCE_OFFER.md` describes source availability and rebuild steps.
 - `THIRD_PARTY_NOTICES.md` lists the major upstream components and their licenses.
+- `LIBRARY_LICENSES.md` lists the libraries inside HandBrakeCLI, with their license texts.
 
 ## SwiftRip integration
 

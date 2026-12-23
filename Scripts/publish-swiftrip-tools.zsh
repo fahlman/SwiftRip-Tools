@@ -75,6 +75,7 @@ ARTIFACT_NAME="$(swiftrip_tools_artifact_name "$PACKAGE_VERSION")"
 RELEASE_TAG="$PACKAGE_VERSION"
 PACKAGE_PATH="$PREPARED_DIR/Packages/$ARTIFACT_NAME"
 RELEASE_NOTES_PATH="$PREPARED_DIR/ReleaseNotes/${PACKAGE_VERSION}.md"
+LIBRARY_LIST_PATH="$PREPARED_DIR/LIBRARY_LICENSES.md"
 
 # Set once this run has created its draft. Everything after that acts on this ID,
 # because several releases can carry the same tag name.
@@ -206,12 +207,14 @@ require_prepared_package() {
 
     if [[ "$PREPARED_REVISION" != "$START_REVISION" ]]; then
         echo "ERROR: The package was prepared from $PREPARED_REVISION, but this checkout is at $START_REVISION." >&2
-        echo "Nothing was published. Prepare it again from the latest $TARGET_BRANCH." >&2
+        echo "Nothing was published. If $TARGET_BRANCH is still at $PREPARED_REVISION, run this from a fresh copy of it." >&2
+        echo "Otherwise prepare it again from the latest $TARGET_BRANCH." >&2
         exit 1
     fi
 
     require_file "$PACKAGE_PATH" "prepared package"
     require_file "$RELEASE_NOTES_PATH" "prepared release notes"
+    require_file "$LIBRARY_LIST_PATH" "prepared library list"
     expected="$PACKAGE_VERSION $ARTIFACT_NAME https://github.com/$TOOLS_REPOSITORY/releases/download/$RELEASE_TAG/$ARTIFACT_NAME $(sha256_file "$PACKAGE_PATH")"
     found="$(json_value "$PREPARED_MANIFEST" version) $(json_value "$PREPARED_MANIFEST" artifactName) $(json_value "$PREPARED_MANIFEST" url) $(json_value "$PREPARED_MANIFEST" sha256)"
     if [[ "$found" != "$expected" ]]; then
@@ -237,12 +240,13 @@ echo "Repository: $TOOLS_REPOSITORY"
 echo "Release:    $RELEASE_TAG"
 echo "Package:    $PACKAGE_PATH"
 
-echo "Updating this repository's manifests..."
+echo "Updating this repository's manifests and library list..."
 /bin/cp "$PREPARED_MANIFEST" "$PREPARED_DIR/Manifest/sources.json" "$ROOT_DIR/Manifest/"
+/bin/cp "$LIBRARY_LIST_PATH" "$ROOT_DIR/LIBRARY_LICENSES.md"
 
 # The release holds the commit this checkout started at and these pins as just written.
 # Nothing else that is in this checkout, or comes into it, can be in the release.
-pin_paths=(Manifest/swiftrip-tools.json Manifest/sources.json)
+pin_paths=(Manifest/swiftrip-tools.json Manifest/sources.json LIBRARY_LICENSES.md)
 add_pins() {
     git -C "$ROOT_DIR" update-index -- "${pin_paths[@]}" && git -C "$ROOT_DIR" write-tree
 }
