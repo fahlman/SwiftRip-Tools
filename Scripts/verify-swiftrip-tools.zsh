@@ -9,8 +9,6 @@ TOOLS_ARCH="${SWIFTRIP_TOOLS_ARCH:-arm64}"
 ARTIFACTS_DIR="${1:-$ROOT_DIR/Artifacts/macos-$TOOLS_ARCH}"
 HANDBRAKE_ARTIFACT="$ARTIFACTS_DIR/HandBrakeCLI"
 LIBDVDCSS_ARTIFACT="$ARTIFACTS_DIR/libdvdcss.2.dylib"
-LIBDVDCSS_FRAMEWORKS_PATH="@executable_path/../Frameworks/libdvdcss.2.dylib"
-LEGACY_LIBDVDCSS_PATH="/usr/local/lib/libdvdcss.2.dylib"
 
 # shellcheck source=/dev/null
 source "$COMMON_SCRIPT"
@@ -26,6 +24,46 @@ require_only_arch() {
     slices="$(/usr/bin/lipo -archs "$binary_path")"
     if [[ "$slices" != "$TOOLS_ARCH" ]]; then
         echo "ERROR: ${binary_path:t} must be $TOOLS_ARCH only, but contains: $slices"
+        exit 1
+    fi
+}
+
+# SwiftRip ships only these two binaries, so each may load nothing but what macOS
+# provides. HandBrakeCLI loads libdvdcss by path at run time, not by linking to it.
+require_system_libraries() {
+    local binary_path="$1"
+    local entries
+    local entry
+    local library
+    local -a unexpected
+
+    # One line for each library the binary names: the kind of entry, then the path.
+    # LC_ID_DYLIB is a dynamic library's own name. Every other kind loads a library.
+    entries="$(/usr/bin/otool -l "$binary_path" | /usr/bin/awk '
+        $1 == "cmd" { kind = $2 }
+        $1 == "name" && kind ~ /_DYLIB$/ {
+            sub(/^ *name /, ""); sub(/ \(offset [0-9]+\)$/, ""); print kind, $0
+        }')"
+    require_value "libraries ${binary_path:t} loads" "$entries"
+
+    for entry in "${(f)entries}"; do
+        library="${entry#* }"
+        case "$library" in
+            */../*|*/..)
+                # It could lead out of the folders below.
+                ;;
+            /usr/lib/*|/System/Library/*)
+                continue
+                ;;
+            @rpath/libdvdcss.2.dylib)
+                if [[ "$entry" == "LC_ID_DYLIB "* ]]; then continue; fi
+                ;;
+        esac
+        unexpected+=("$library")
+    done
+    if (( ${#unexpected} )); then
+        echo "ERROR: ${binary_path:t} loads libraries that macOS does not provide:" >&2
+        print -rl -- "${unexpected[@]}" >&2
         exit 1
     fi
 }
@@ -58,18 +96,7 @@ file "$HANDBRAKE_ARTIFACT"
 require_only_arch "$HANDBRAKE_ARTIFACT"
 
 require_system_libraries "$HANDBRAKE_ARTIFACT"
-
-if ! grep -aFq "$LIBDVDCSS_FRAMEWORKS_PATH" "$HANDBRAKE_ARTIFACT"; then
-    echo "ERROR: HandBrakeCLI does not contain the app Frameworks libdvdcss loader path:"
-    echo "$LIBDVDCSS_FRAMEWORKS_PATH"
-    exit 1
-fi
-
-if grep -aFq "$LEGACY_LIBDVDCSS_PATH" "$HANDBRAKE_ARTIFACT"; then
-    echo "ERROR: HandBrakeCLI still contains the legacy libdvdcss loader path:"
-    echo "$LEGACY_LIBDVDCSS_PATH"
-    exit 1
-fi
+require_libdvdcss_app_path "$HANDBRAKE_ARTIFACT"
 
 echo ""
 echo "libdvdcss.2.dylib:"

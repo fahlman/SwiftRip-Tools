@@ -40,14 +40,7 @@ prepare_pinned_source HandBrake "$HANDBRAKE_SOURCE_DIR" "$HANDBRAKE_SOURCE_URL" 
 
 echo "Verifying SwiftRip HandBrake fork patch..."
 require_file "$LIBDVDREAD_PATCH" "SwiftRip HandBrake fork libdvdread patch"
-if ! grep -Fq "@executable_path/../Frameworks/libdvdcss.2.dylib" "$LIBDVDREAD_PATCH"; then
-    echo "ERROR: SwiftRip HandBrake fork patch does not use the app Frameworks libdvdcss path."
-    exit 1
-fi
-if grep -Fq "/usr/local/lib/libdvdcss.2.dylib" "$LIBDVDREAD_PATCH"; then
-    echo "ERROR: SwiftRip HandBrake fork patch still references /usr/local libdvdcss."
-    exit 1
-fi
+require_libdvdcss_app_path "$LIBDVDREAD_PATCH"
 
 echo ""
 echo "Building HandBrakeCLI for $TOOLS_ARCH..."
@@ -91,29 +84,7 @@ cp "$ARCH_BUILD_DIR/HandBrakeCLI" "$ARTIFACTS_DIR/HandBrakeCLI"
 
 echo ""
 echo "Built artifact: $ARTIFACTS_DIR/HandBrakeCLI"
-file "$ARTIFACTS_DIR/HandBrakeCLI"
 
-echo ""
-echo "Runtime library check:"
-otool -L "$ARTIFACTS_DIR/HandBrakeCLI"
-
-echo ""
-echo "Checking that it loads only macOS libraries..."
-require_system_libraries "$ARTIFACTS_DIR/HandBrakeCLI"
-
-if ! grep -aFq "@executable_path/../Frameworks/libdvdcss.2.dylib" "$ARTIFACTS_DIR/HandBrakeCLI"; then
-    echo "ERROR: HandBrakeCLI does not contain the app Frameworks libdvdcss loader path."
-    exit 1
-fi
-
-if grep -aFq "/usr/local/lib/libdvdcss.2.dylib" "$ARTIFACTS_DIR/HandBrakeCLI"; then
-    echo "ERROR: HandBrakeCLI still contains the legacy /usr/local libdvdcss loader path."
-    exit 1
-fi
-
-echo "It loads only macOS libraries."
-
-echo ""
 echo "Listing the libraries built into it..."
 LIBRARY_LICENSES="$BUILD_DIR/LIBRARY_LICENSES.md"
 swift -swift-version 6 "$SCRIPT_DIR/write-library-licenses.swift" \

@@ -63,6 +63,3 @@ fi
 echo ""
 echo "Building SwiftRip-Tools artifacts..."
 SWIFTRIP_TOOLS_ARCH="$TOOLS_ARCH" "$SCRIPTS_DIR/build-swiftrip-tools.zsh"
-
-echo ""
-SWIFTRIP_TOOLS_ARCH="$TOOLS_ARCH" "$SCRIPTS_DIR/verify-swiftrip-tools.zsh"
