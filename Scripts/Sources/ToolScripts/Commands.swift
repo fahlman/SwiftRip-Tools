@@ -23,8 +23,8 @@ private let usage = """
           Compares the pinned versions with the newest upstream releases.
       prepare [--handbrake-version VERSION] [--libdvdcss-version VERSION] [--output-dir PATH]
           Builds and packages an update, by default of the pinned versions, and writes it with
-          its manifest, source pins and release notes to PreparedToolUpdate, which each run
-          replaces. Any other folder given must not exist yet. Publishes nothing.
+          its manifest, source pins, library list and release notes to PreparedToolUpdate,
+          which each run replaces. Any other folder given must not exist yet. Publishes nothing.
 
     Commands that change GitHub. Each needs its own approval first; see Releases in REPO_AGENTS.md:
       sync-sources --handbrake-version VERSION --libdvdcss-version VERSION [--dry-run]

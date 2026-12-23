@@ -34,12 +34,12 @@ struct Publisher {
         context.say("Release: \(release.name)")
         context.say("Package: \(update.package.path)")
 
-        for (prepared, current) in [(update.manifest, context.manifestFile), (update.sources, context.sourcesFile)] {
-            try Data(contentsOf: prepared).write(to: current)
-        }
+        let current = ["Manifest/swiftrip-tools.json": update.manifest, "Manifest/sources.json": update.sources,
+                       "LIBRARY_LICENSES.md": update.libraryList]
+        for (path, prepared) in current { try Data(contentsOf: prepared).write(to: context.root.appending(path: path)) }
         // The release holds the starting commit and these pins as just written. Nothing else
         // that is in this checkout, or comes into it, can be in the release.
-        let pins = ["Manifest/swiftrip-tools.json", "Manifest/sources.json"]
+        let pins = current.keys.sorted()
         let pinned = try context.tree(of: start, with: pins)
         try git("diff", "--check")
         try context.validateRepository()
@@ -118,11 +118,13 @@ struct Publisher {
         guard prepared == revision else {
             throw ScriptError("""
                 The package was prepared from \(prepared), but this checkout is at \(revision).
-                Nothing was published. Prepare it again from the latest \(Settings.branch).
+                Nothing was published. If \(Settings.branch) is still at \(prepared), run this from a fresh copy of it.
+                Otherwise prepare it again from the latest \(Settings.branch).
                 """)
         }
         try requireFile(update.package, "prepared package")
         try requireFile(update.releaseNotes, "prepared release notes")
+        try requireLibraryList(update.libraryList, for: ToolSources(contentsOf: update.sources).handbrake.commit)
         let found = try PackageManifest(contentsOf: update.manifest)
         let expected = try PackageManifest(release, package: update.package)
         guard found == expected else {

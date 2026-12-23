@@ -39,7 +39,9 @@ struct PublishTests {
         #expect(sources.release.name == release)
         #expect(try sources.handbrake.commit == sandbox.sourceTag(.handbrake))
         #expect(try sources.libdvdcss.commit == sandbox.sourceTag(.libdvdcss))
-        #expect(try git("diff", "--name-only", "\(tagged)~1", tagged, in: sandbox.origin) == "Manifest/sources.json\nManifest/swiftrip-tools.json")
+        #expect(try git("diff", "--name-only", "\(tagged)~1", tagged, in: sandbox.origin)
+                == "LIBRARY_LICENSES.md\nManifest/sources.json\nManifest/swiftrip-tools.json")
+        #expect(try sandbox.file("LIBRARY_LICENSES.md", at: tagged).contains(sources.handbrake.commit))
 
         try expectNotice()
     }
@@ -175,7 +177,8 @@ struct PublishTests {
 
     @Test(arguments: ["another package", "a manifest for another release", "sources for another release",
                       "a folder prepared from an earlier commit", "a folder prepared with uncommitted changes",
-                      "a folder prepared with a new file", "a folder without its sources"])
+                      "a folder prepared with a new file", "a folder without its sources",
+                      "a folder without its library list", "a library list for another HandBrake"])
     func `a prepared folder that disagrees with itself is not published`(problem: String) throws {
         try sandbox.makeSourceTags()
         let folder = sandbox.work.appending(path: "PreparedToolUpdate")
@@ -199,6 +202,10 @@ struct PublishTests {
             try place(original, at: readme)
         case "a folder prepared with a new file":
             try FileManager.default.removeItem(at: added)
+        case "a folder without its library list":
+            try FileManager.default.removeItem(at: folder.appending(path: "LIBRARY_LICENSES.md"))
+        case "a library list for another HandBrake":
+            try place(text(of: sandbox.work.appending(path: "LIBRARY_LICENSES.md")), at: folder.appending(path: "LIBRARY_LICENSES.md"))
         default:
             try FileManager.default.removeItem(at: folder.appending(path: "Manifest/sources.json"))
         }
