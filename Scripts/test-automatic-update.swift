@@ -15,6 +15,7 @@ let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent().deleti
 // These stand in for zsh scripts and `gh`, which the scripts under test run.
 let fakeSync = """
 #!/bin/zsh
+print sync >> "$FAKE_GH/log"
 while (( $# )); do
     case $1 in
         --handbrake-version) handbrake=$2 ;;
@@ -51,6 +52,21 @@ sha="$(sha256_file "$output/Packages/fake.tar.gz")"
 url="https://github.com/fahlman/SwiftRip-Tools/releases/download/$version/fake.tar.gz"
 print -r -- "{\\"version\\":\\"$version\\",\\"artifactName\\":\\"fake.tar.gz\\",\\"url\\":\\"$url\\",\\"sha256\\":\\"$sha\\"}" > "$output/Manifest/swiftrip-tools.json"
 print -r -- "notes" > "$output/ReleaseNotes/$version.md"
+if [[ -f "$FAKE_GH/move-main-during-build" ]]; then
+    export GIT_DIR="$FAKE_ORIGIN"
+    git update-ref refs/heads/main "$(git commit-tree 'main^{tree}' -p main -m Meanwhile)"
+fi
+if [[ -f "$FAKE_GH/commit-during-build" ]]; then
+    git -C "${0:A:h}" commit --quiet --allow-empty -m Meanwhile
+fi
+if [[ -f "$FAKE_GH/stage-during-build" ]]; then
+    print Meanwhile >> "${0:A:h}/../README.md"
+    git -C "${0:A:h}/.." add README.md
+fi
+if [[ -f "$FAKE_GH/hide-during-build" ]]; then
+    print Meanwhile >> "${0:A:h}/select-xcode.zsh"
+    git -C "${0:A:h}/.." update-index --assume-unchanged Scripts/select-xcode.zsh
+fi
 """
 
 // $FAKE_GH holds one folder per fake release, named by its ID, and the switches
@@ -160,12 +176,18 @@ case "$method $url" in
 esac
 """
 
-// Makes a push succeed on the server while reporting failure.
+// Makes a push succeed on the server while reporting failure, a status check fail, or
+// someone else commit the pins with an edit of their own while they are being checked.
 let fakeGit = """
 #!/bin/zsh
+[[ -f "$FAKE_GH/fail-status" && "$*" == *" status --porcelain "* ]] && exit 128
+if [[ -f "$FAKE_GH/commit-during-checks" && "$*" == "-C "*" diff --check" ]]; then
+    print Meanwhile >> "$2/Scripts/select-xcode.zsh"
+    /usr/bin/git -C "$2" commit --quiet --all -m Meanwhile
+fi
 /usr/bin/git "$@"
 result=$?
-[[ -f "$FAKE_GH/lose-push" && "$*" == *"push origin HEAD:main" ]] && exit 1
+[[ -f "$FAKE_GH/lose-push" && "$*" == *" push origin "*":refs/heads/main" ]] && exit 1
 exit $result
 """
 
@@ -662,14 +684,74 @@ try test("a tag that appears after the last check blocks publication") { sandbox
     expect(tag == head && sandbox.draft() == "true", "the tag is unmoved and nothing is published", result)
 }
 
-try test("a branch that moved during the build stops before publishing") { sandbox in
+try test("only the branch's latest commit is ever published") { sandbox in
+    func expectRefused(_ why: String) throws {
+        let head = try sandbox.head()
+        let result = try sandbox.publish()
+        try expectStopped(sandbox, result, head: head)
+        expect(result.output.contains("Nothing was published"), "a checkout \(why) is refused", result)
+        expect(sandbox.contents("log").isEmpty, "a checkout \(why) is refused before anything else", result)
+    }
+    let readme = sandbox.work.appending(path: "README.md")
+    try write("Not committed", to: readme)
+    try expectRefused("with an edited file")
+    try git("commit", "--quiet", "--all", "-m", "Not reviewed", in: sandbox.work)
+    try expectRefused("with a commit of its own")
+    try git("reset", "--quiet", "--hard", "HEAD~1", in: sandbox.work)
+    let added = sandbox.work.appending(path: "Notes/Added.md")
+    try write("Not committed", to: added)
+    try expectRefused("with a new file")
+    try FileManager.default.removeItem(at: added)
+    // Git's own status leaves these out.
+    let script = "Scripts/build-libdvdcss.zsh"
+    for mark in ["assume-unchanged", "skip-worktree"] {
+        try git("update-index", "--\(mark)", script, in: sandbox.work)
+        try write("Not committed", to: sandbox.work.appending(path: script))
+        try expectRefused("with an edited file marked \(mark)")
+        try git("update-index", "--no-\(mark)", script, in: sandbox.work)
+        try git("checkout", "--quiet", "--", script, in: sandbox.work)
+    }
+    try sandbox.set("fail-status")
+    try expectRefused("whose state cannot be read")
+    try sandbox.clear("fail-status")
     try git("update-ref", "refs/heads/main",
             try git("commit-tree", "main^{tree}", "-p", "main", "-m", "Meanwhile", in: sandbox.origin),
             in: sandbox.origin)
-    let head = try sandbox.head()
+    try expectRefused("behind the branch")
+}
+
+try test("a branch that moved during the build stops before publishing") { sandbox in
+    try sandbox.set("move-main-during-build")
     let result = try sandbox.publish()
-    try expectStopped(sandbox, result, head: head)
-    expect(sandbox.uploads == 0, "nothing is uploaded", result)
+    expect(result.status != 0 && result.output.contains("Nothing was published"), "publishing stops", result)
+    let latest = try git("log", "-1", "--format=%s", "main", in: sandbox.origin)
+    expect(latest == "Meanwhile", "the branch keeps the other commit", result)
+    expect(sandbox.uploads == 0 && !sandbox.dispatched, "nothing is uploaded or sent", result)
+}
+
+for change in ["commit-during-build", "stage-during-build", "hide-during-build", "commit-during-checks"] {
+    try test("a change to the checkout stops publishing: \(change)") { sandbox in
+        try sandbox.set(change)
+        let head = try sandbox.head()
+        let result = try sandbox.publish()
+        try expectStopped(sandbox, result, head: head)
+        let tag = try sandbox.tagCommit()
+        expect(result.output.contains("Nothing was published") && tag.isEmpty, "nothing is tagged", result)
+        expect(!sandbox.contents("log").contains("POST"), "no release is made", result)
+    }
+}
+
+try test("a longer ref that ends like the branch or tag is not mistaken for it") { sandbox in
+    let other = try git("commit-tree", "main^{tree}", "-m", "Other", in: sandbox.origin)
+    for ref in ["refs/heads/main", "refs/tags/\(releaseTag)"] {
+        // Git lists these first.
+        try git("update-ref", "refs/another/\(ref)", other, in: sandbox.origin)
+    }
+    let result = try sandbox.publish()
+    expect(result.status == 0 && sandbox.dispatched, "publishing succeeds", result)
+    let tagged = try sandbox.tagCommit()
+    let head = try sandbox.head()
+    expect(tagged == head, "the branch takes the tagged commit", result)
 }
 
 try test("a branch that changes during publication is left for a person") { sandbox in

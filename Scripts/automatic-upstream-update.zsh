@@ -180,12 +180,17 @@ release_matches() {
     [[ "$found" == "$expected" ]]
 }
 
-# Prints the commit a remote ref names, or nothing if it does not exist.
+# Prints the commit a remote ref names, or nothing if it does not exist. Git also lists
+# longer refs that end in the same name, so only the exact one counts.
 remote_commit() {
-    local listing
+    local listing line
 
     listing="$(git -C "$ROOT_DIR" ls-remote origin "$1")" || return 1
-    print -r -- "${listing%%[[:space:]]*}"
+    for line in "${(f)listing}"; do
+        if [[ "${line#*$'\t'}" == "$1" ]]; then
+            print -r -- "${line%%$'\t'*}"
+        fi
+    done
 }
 
 # Releases and tags are never deleted or moved here. Report what exists so it
@@ -252,6 +257,42 @@ require_unpublished_release() {
     fi
 }
 
+# What this checkout holds becomes the release and then the branch, so it must start
+# as exactly the branch's latest commit, and the branch must still be there at the end.
+START_REVISION="$(git -C "$ROOT_DIR" rev-parse HEAD)"
+require_latest_branch() {
+    local branch_commit
+
+    if ! branch_commit="$(remote_commit "refs/heads/$TARGET_BRANCH")"; then
+        echo "ERROR: Could not read $TARGET_BRANCH. Nothing was published." >&2
+        exit 1
+    fi
+    if [[ "$branch_commit" != "$START_REVISION" ]]; then
+        echo "ERROR: This update started from $START_REVISION, but $TARGET_BRANCH is at ${branch_commit:-no commit}." >&2
+        echo "Nothing was published. Run the update again from the latest $TARGET_BRANCH." >&2
+        exit 1
+    fi
+}
+
+# Preparing takes long enough for someone to change this checkout meanwhile.
+require_unchanged_checkout() {
+    local revision changes
+
+    if ! revision="$(git -C "$ROOT_DIR" rev-parse HEAD)" \
+        || ! changes="$(uncommitted_changes "$ROOT_DIR")"; then
+        echo "ERROR: Could not read the state of this checkout. Nothing was published." >&2
+        exit 1
+    fi
+    if [[ "$revision" != "$START_REVISION" || -n "$changes" ]]; then
+        echo "ERROR: This checkout has changes of its own. Nothing was published." >&2
+        echo "It started at $START_REVISION and is at $revision." >&2
+        print -r -- "$changes" >&2
+        exit 1
+    fi
+}
+
+require_unchanged_checkout
+require_latest_branch
 require_unpublished_release
 SOURCE_METADATA="$WORK_DIR/source.env"
 SWIFTRIP_AUTOMATION_TOKEN="$AUTOMATION_TOKEN" \
@@ -279,6 +320,7 @@ env -u GH_TOKEN -u GITHUB_TOKEN -u SWIFTRIP_AUTOMATION_TOKEN \
     --libdvdcss-version "$LIBDVDCSS_VERSION" \
     --output-dir "$OUTPUT_DIR"
 
+require_unchanged_checkout
 echo "Updating SwiftRip-Tools manifests and provenance..."
 /bin/cp "$OUTPUT_DIR/Manifest/swiftrip-tools.json" "$ROOT_DIR/Manifest/swiftrip-tools.json"
 
@@ -305,6 +347,22 @@ if [[ ! -f "$RELEASE_NOTES_PATH" ]]; then
     exit 1
 fi
 
+typeset -a pin_paths
+pin_paths=(
+    Manifest/swiftrip-tools.json
+    Scripts/build-handbrakecli.zsh
+    Scripts/build-libdvdcss.zsh
+    README.md
+    SOURCE_OFFER.md
+    THIRD_PARTY_NOTICES.md
+)
+# The release holds the commit this update started from and these pins as just written.
+# Nothing else that is in this checkout, or comes into it, can be in the release.
+add_pins() {
+    git -C "$ROOT_DIR" update-index -- "${pin_paths[@]}" && git -C "$ROOT_DIR" write-tree
+}
+PINNED_TREE="$(with_new_index "$ROOT_DIR" "$START_REVISION" add_pins)"
+
 echo "Checking generated metadata before publishing..."
 git -C "$ROOT_DIR" diff --check
 "$SCRIPT_DIR/validate-repo.zsh"
@@ -313,31 +371,26 @@ typeset -a package_paths
 package_paths=("$OUTPUT_DIR/Packages/"*.tar.gz)
 
 echo "Committing updated SwiftRip-Tools pins..."
-git -C "$ROOT_DIR" add \
-    Manifest/swiftrip-tools.json \
-    Scripts/build-handbrakecli.zsh \
-    Scripts/build-libdvdcss.zsh \
-    README.md \
-    SOURCE_OFFER.md \
-    THIRD_PARTY_NOTICES.md
-
 git -C "$ROOT_DIR" config user.name "SwiftRip upstream automation"
 git -C "$ROOT_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-if git -C "$ROOT_DIR" diff --cached --quiet; then
+if [[ "$PINNED_TREE" == "$(git -C "$ROOT_DIR" rev-parse "$START_REVISION^{tree}")" ]]; then
     echo "SwiftRip-Tools pins are already committed."
+    TOOLS_REVISION="$START_REVISION"
 else
-    git -C "$ROOT_DIR" commit -m "Update HandBrake $HANDBRAKE_VERSION and libdvdcss $LIBDVDCSS_VERSION"
+    TOOLS_REVISION="$(git -C "$ROOT_DIR" commit-tree "$PINNED_TREE" -p "$START_REVISION" \
+        -m "Update HandBrake $HANDBRAKE_VERSION and libdvdcss $LIBDVDCSS_VERSION")"
 fi
-TOOLS_REVISION="$(git -C "$ROOT_DIR" rev-parse HEAD)"
+# This moves the checkout to that commit, and fails if anything else has moved it.
+if ! git -C "$ROOT_DIR" update-ref HEAD "$TOOLS_REVISION" "$START_REVISION"; then
+    echo "ERROR: Another commit was made in this checkout during the update. Nothing was published." >&2
+    exit 1
+fi
+git -C "$ROOT_DIR" update-index -- "${pin_paths[@]}"
 
 # The branch takes the new pins only after the release is verified, so it never
 # names a package that cannot be downloaded.
 require_unpublished_release
-git -C "$ROOT_DIR" fetch origin "$TARGET_BRANCH"
-if ! git -C "$ROOT_DIR" merge-base --is-ancestor FETCH_HEAD HEAD; then
-    echo "ERROR: $TARGET_BRANCH moved during the build. Nothing was published; run the update again." >&2
-    exit 1
-fi
+require_latest_branch
 
 typeset -a packages
 packages=("${package_paths[@]}")
@@ -396,7 +449,7 @@ fi
 
 # Anything else that reached the branch could change what these pins mean, so it
 # is reconciled by hand. A push whose response was lost has already landed.
-if ! git -C "$ROOT_DIR" push origin "HEAD:$TARGET_BRANCH"; then
+if ! git -C "$ROOT_DIR" push origin "${TOOLS_REVISION}:refs/heads/${TARGET_BRANCH}"; then
     if [[ "$(remote_commit "refs/heads/$TARGET_BRANCH")" != "$TOOLS_REVISION" ]]; then
         stop_publishing "The release is published, but $TARGET_BRANCH did not take its pins."
     fi
