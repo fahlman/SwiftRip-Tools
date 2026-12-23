@@ -126,7 +126,7 @@ command here asks for every check on every commit.
 - **Manifest or download-URL changes:** run the pinned fetch from an empty package
   cache, as CI does (`swiftrip-tools fetch`). A native rebuild cannot validate a
   changed download.
-- **Source pins:** `Manifest/sources.json` is the only place they are written. For a
+- **Source pins:** `Manifest/sources.json` is the only place to write them. For a
   version pinned there, Prepare stops unless its tag names the pinned commit, and
   the fast check compares the versions with the package manifest and the HandBrake
   commit with the generated library list.
