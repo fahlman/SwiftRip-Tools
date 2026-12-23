@@ -45,6 +45,16 @@ Force a rebuild with:
 Scripts/bootstrap-tools.zsh --force
 ```
 
+## What a build needs
+
+Restoring the published package needs only Xcode. Building the tools from source needs an Apple silicon Mac with:
+
+- The Xcode release named at the top of `Scripts/select-xcode.zsh`.
+- Xcode's Metal toolchain, which `xcodebuild -downloadComponent MetalToolchain` installs.
+- The tools in the `brew install` line of [`.github/actions/prepare-build/action.yml`](.github/actions/prepare-build/action.yml), which [Homebrew](https://brew.sh) installs. Every build on GitHub uses that same list.
+
+The `Prepare Tool Update` GitHub Actions workflow does all of this on GitHub. It is started by hand, then builds, verifies and packages the tools, and uploads the result without publishing it.
+
 ## HandBrake fork
 
 SwiftRip builds HandBrakeCLI from this pinned fork tag:
