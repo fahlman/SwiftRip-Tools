@@ -22,7 +22,7 @@ struct PrepareTests {
         let folder = sandbox.work.appending(path: "PreparedToolUpdate")
         let files = try runTool(["find", ".", "-type", "f"], in: folder).output.split(separator: "\n").sorted()
         #expect(files == [
-            "./Manifest/sources.json", "./Manifest/swiftrip-tools.json", "./Packages/\(packageName)", "./Packages/\(packageName).sha256",
+            "./LIBRARY_LICENSES.md", "./Manifest/sources.json", "./Manifest/swiftrip-tools.json", "./Packages/\(packageName)", "./Packages/\(packageName).sha256",
             "./ReleaseNotes/\(release).md", "./manifest.diff", "./summary.md", "./tools-revision.txt",
         ])
         let check = try runTool(["shasum", "-a", "256", "-c", "\(packageName).sha256"], in: folder.appending(path: "Packages"))
@@ -34,6 +34,7 @@ struct PrepareTests {
         #expect(try text(of: folder.appending(path: "manifest.diff")).contains("+  \"version\": \"\(release)\""))
         let notes = try text(of: folder.appending(path: "ReleaseNotes/\(release).md"))
         #expect(try notes.contains(manifest.sha256) && notes.contains(sandbox.sourceTag(.handbrake)) && notes.contains(sandbox.sourceTag(.libdvdcss)))
+        #expect(try text(of: folder.appending(path: "LIBRARY_LICENSES.md")).contains(sandbox.sourceTag(.handbrake)))
         #expect(try text(of: sandbox.work.appending(path: "Manifest/sources.json")) == pins, "preparing changes no pins")
         #expect(sandbox.requests.isEmpty, "preparing asks GitHub for nothing")
     }
@@ -126,6 +127,17 @@ struct PrepareTests {
         }
         #expect(sandbox.recorded("sources") == used + used)
         #expect(try text(of: earlier) == "changed by hand")
+    }
+
+    @Test func `a build of the pinned HandBrake must match the list of its libraries`() throws {
+        try sandbox.pin()
+        #expect(try sandbox.run("build", "--only", "HandBrake").succeeded)
+        let list = sandbox.work.appending(path: "LIBRARY_LICENSES.md")
+        try place(text(of: list).replacing("Stand-in terms", with: "Other terms"), at: list)
+        let result = try sandbox.run("build", "--only", "HandBrake")
+        #expect(!result.succeeded && result.output.contains("doesn't match the libraries in this build"), "\(result)")
+        let written = try text(of: sandbox.work.appending(path: "Build/handbrake/LIBRARY_LICENSES.md"))
+        #expect(written.contains("Stand-in terms"), "the right list is kept")
     }
 
     @Test func `a source tag that moved is not built`() throws {

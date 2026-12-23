@@ -13,7 +13,12 @@ extension Context {
         try requireTools(["curl", "file", "git", "install_name_tool", "meson", "ninja", "otool", "tar", "xcrun"])
         try makeFolder(artifacts)
         if chosen != .handbrake { try inBuildFolders(of: .libdvdcss, sources.libdvdcss, build: buildLibdvdcss) }
-        if chosen != .libdvdcss { try inBuildFolders(of: .handbrake, sources.handbrake, build: buildHandBrake) }
+        if chosen != .libdvdcss {
+            try inBuildFolders(of: .handbrake, sources.handbrake) { folders in
+                try buildHandBrake(in: folders)
+                try listLibraries(of: sources.handbrake, builtIn: folders.source)
+            }
+        }
         if chosen == nil { try verifyTools(in: artifacts) }
         say("\nSwiftRip-Tools build complete.")
     }
@@ -115,5 +120,16 @@ extension Context {
             "--build", folders.build.path, "--prefix", folders.prefix.path, "--launch", "--launch-jobs", "0",
         ], in: folders.source)
         _ = try install(folders.build.appending(path: Tool.handbrake.fileName), as: .handbrake)
+    }
+
+    /// Lists the libraries in the new HandBrakeCLI. For the pinned HandBrake, that must be the
+    /// list this repository publishes.
+    private func listLibraries(of handbrake: PinnedSource, builtIn source: URL) throws {
+        let list = Data(try libraryList(of: handbrake, builtIn: source).utf8)
+        try list.write(to: builtLibraryListFile)
+        say("Listed its libraries in \(builtLibraryListFile.path)")
+        guard try handbrake.commit != pinnedSources().handbrake.commit || Data(contentsOf: libraryListFile) == list else {
+            throw ScriptError("LIBRARY_LICENSES.md doesn't match the libraries in this build. Compare it with: \(builtLibraryListFile.path)")
+        }
     }
 }
