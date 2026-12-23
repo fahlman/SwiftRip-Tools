@@ -124,7 +124,7 @@ struct Publisher {
         }
         try requireFile(update.package, "prepared package")
         try requireFile(update.releaseNotes, "prepared release notes")
-        try requireLibraryList(update.libraryList, for: ToolSources(contentsOf: update.sources).handbrake.commit)
+        try requireLibraryList(update.libraryList, for: ToolSources(contentsOf: update.sources).handbrake)
         let found = try PackageManifest(contentsOf: update.manifest)
         let expected = try PackageManifest(release, package: update.package)
         guard found == expected else {
