@@ -137,6 +137,7 @@ Scripts/publish-swiftrip-tools.zsh
 - `LICENSE` covers SwiftRip-Tools under GPLv2.
 - `SOURCE_OFFER.md` describes source availability and rebuild steps.
 - `THIRD_PARTY_NOTICES.md` lists the major upstream components and their licenses.
+- `LIBRARY_LICENSES.md` lists the libraries inside HandBrakeCLI, with their license texts.
 
 ## SwiftRip integration
 

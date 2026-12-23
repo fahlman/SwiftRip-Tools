@@ -69,6 +69,10 @@ versions here are observations, not artifact pins.
   on small binaries it compiles; it runs none of them.
 - `swift -swift-version 6 Scripts/test-package.swift` tests packaging on small
   stand-in files.
+- `swift -swift-version 6 Scripts/test-library-licenses.swift` tests, on small
+  stand-in archives, the script that writes `LIBRARY_LICENSES.md`. Each HandBrake
+  build runs that script. It stops at a library whose license isn't recorded in it,
+  and a build of the pinned commit also stops if the committed list is different.
 - `swift -swift-version 6 Scripts/test-select-xcode.swift` tests how the workflows
   choose their Xcode.
 - `Scripts/validate-repo.zsh` performs repository validation.
@@ -87,9 +91,9 @@ versions here are observations, not artifact pins.
 ## Checks
 
 GitHub runs `CI` on pull requests and pushes to `main`: the Xcode selector's
-test, repository validation, the artifact verifier's test, the packaging test, a
-fetch and verification of the pinned package, then the publisher test. It builds
-no tools.
+test, repository validation, the artifact verifier's test, the packaging test, the
+library list's test, a fetch and verification of the pinned package, then the
+publisher test. It builds no tools.
 
 Match the checks to the path the change touches (shared rules, section 4). No
 command here asks for every check on every commit.
@@ -115,6 +119,8 @@ command here asks for every check on every commit.
 - **Packaging changes:** run the packaging test,
   `swift -swift-version 6 Scripts/test-package.swift`, and check the candidate
   archive's contents and checksum, not a second run of the verifier.
+- **Library list changes:** run its test, then one build of the pinned commit with
+  `Prepare Tool Update`, which compares the committed list with what was built.
 - **Manifest or download-URL changes:** run the pinned fetch from an empty
   package cache, as CI does (`Scripts/fetch-swiftrip-tools.zsh --arch arm64`). A
   native rebuild cannot validate a changed download.
@@ -213,6 +219,9 @@ This records locations and does not grant authority to install anything:
 - Preserve exact upstream/fork revision checks and the app-relative libdvdcss
   loader patch. Verify the pins in the current scripts and manifests rather than
   treating a README version as proof of the revision being built.
+- `LIBRARY_LICENSES.md` is generated. For a library that a new HandBrake adds, or a
+  license file that moved, read the license, then record it in
+  `Scripts/write-library-licenses.swift`.
 - Keep packages checksum-pinned. Updates must keep the consumer manifest,
   published assets, notices, and source offer consistent.
 - Follow `SECURITY.md` for private vulnerability reporting. Preserve the exact

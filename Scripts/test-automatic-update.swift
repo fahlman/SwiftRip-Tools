@@ -52,6 +52,7 @@ sha="$(sha256_file "$output/Packages/fake.tar.gz")"
 url="https://github.com/fahlman/SwiftRip-Tools/releases/download/$version/fake.tar.gz"
 print -r -- "{\\"version\\":\\"$version\\",\\"artifactName\\":\\"fake.tar.gz\\",\\"url\\":\\"$url\\",\\"sha256\\":\\"$sha\\"}" > "$output/Manifest/swiftrip-tools.json"
 print -r -- "notes" > "$output/ReleaseNotes/$version.md"
+print -r -- "the archives that a build of commit \\`\(handbrakeCommit)\\` downloaded" > "$output/LIBRARY_LICENSES.md"
 if [[ -f "$FAKE_GH/move-main-during-build" ]]; then
     export GIT_DIR="$FAKE_ORIGIN"
     git update-ref refs/heads/main "$(git commit-tree 'main^{tree}' -p main -m Meanwhile)"
@@ -415,6 +416,7 @@ try test("the release, branch, and notification share one recorded commit") { sa
     let libdvdcss = try sandbox.file("Scripts/build-libdvdcss.zsh", at: tagged)
     expect(handbrake.contains(handbrakeCommit), "the HandBrake source pin is current", result)
     expect(libdvdcss.contains(libdvdcssCommit), "the libdvdcss source pin is current", result)
+    expect(try sandbox.file("LIBRARY_LICENSES.md", at: tagged).contains(handbrakeCommit), "the library list is this build's", result)
     let offer = try sandbox.file("SOURCE_OFFER.md", at: tagged)
     expect(offer.contains(libdvdcssCommit), "the source offer's current commit is updated", result)
     expect(earlierReleases(offer) == earlierReleases(original), "earlier releases are not rewritten", result)
@@ -583,6 +585,14 @@ try test("repository validation finds committed files that Git ignores") { sandb
         expect(result.status != 0 && result.output.contains(path), "\(path) is found", result)
         try git("reset", "--quiet", "--hard", "HEAD~1", in: sandbox.work)
     }
+}
+
+try test("repository validation finds a library list for another HandBrake") { sandbox in
+    let list = sandbox.work.appending(path: "LIBRARY_LICENSES.md")
+    let pinned = try String(contentsOf: list, encoding: .utf8)
+    try pinned.replacing(#/commit `[0-9a-f]{40}`/#, with: "commit `\(handbrakeCommit)`").write(to: list, atomically: true, encoding: .utf8)
+    let result = try run(["Scripts/validate-repo.zsh"], in: sandbox.work)
+    expect(result.status != 0 && result.output.contains("LIBRARY_LICENSES.md"), "the wrong list is found", result)
 }
 
 try test("a publish whose response is lost is verified and completed") { sandbox in

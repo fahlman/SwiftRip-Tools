@@ -323,6 +323,7 @@ env -u GH_TOKEN -u GITHUB_TOKEN -u SWIFTRIP_AUTOMATION_TOKEN \
 require_unchanged_checkout
 echo "Updating SwiftRip-Tools manifests and provenance..."
 /bin/cp "$OUTPUT_DIR/Manifest/swiftrip-tools.json" "$ROOT_DIR/Manifest/swiftrip-tools.json"
+/bin/cp "$OUTPUT_DIR/LIBRARY_LICENSES.md" "$ROOT_DIR/LIBRARY_LICENSES.md"
 
 update_assignment "$HANDBRAKE_SCRIPT" "HANDBRAKE_VERSION" "$HANDBRAKE_VERSION"
 update_assignment "$HANDBRAKE_SCRIPT" "HANDBRAKE_SWIFTRIP_TAG" "$handbrake_tag"
@@ -355,6 +356,7 @@ pin_paths=(
     README.md
     SOURCE_OFFER.md
     THIRD_PARTY_NOTICES.md
+    LIBRARY_LICENSES.md
 )
 # The release holds the commit this update started from and these pins as just written.
 # Nothing else that is in this checkout, or comes into it, can be in the release.

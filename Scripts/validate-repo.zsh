@@ -26,6 +26,14 @@ done < <(
         'Scripts/**/*.zsh'
 )
 
+echo "Checking the library list is for the pinned HandBrake..."
+HANDBRAKE_COMMIT="$(/usr/bin/awk -F'"' '/^HANDBRAKE_SWIFTRIP_COMMIT=/ { print $2; exit }' "$ROOT_DIR/Scripts/build-handbrakecli.zsh")"
+if [[ -z "$HANDBRAKE_COMMIT" ]] || ! grep -Fq "commit \`$HANDBRAKE_COMMIT\` downloaded" "$ROOT_DIR/LIBRARY_LICENSES.md"; then
+    echo "ERROR: LIBRARY_LICENSES.md doesn't list the libraries of the pinned HandBrake."
+    echo "A build of that commit writes the right list to Build/handbrake/LIBRARY_LICENSES.md."
+    exit 1
+fi
+
 echo "Checking JSON manifests..."
 while IFS= read -r json_path; do
     /usr/bin/plutil -convert json -o /dev/null "$ROOT_DIR/$json_path"
