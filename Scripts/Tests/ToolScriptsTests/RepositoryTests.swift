@@ -39,6 +39,14 @@ struct RepositoryTests {
         #expect(result.succeeded == isValid, "\(result)")
     }
 
+    @Test func `validation finds a library list for another HandBrake`() throws {
+        let sandbox = try Sandbox()
+        let list = sandbox.work.appending(path: "LIBRARY_LICENSES.md"), pinned = try sandbox.context(output: .nullDevice).pinnedSources().handbrake.commit
+        try place(text(of: list).replacing(pinned, with: String(repeating: "1", count: 40)), at: list)
+        let result = try sandbox.run("validate")
+        #expect(!result.succeeded && result.output.contains("not a list of the libraries"), "\(result)")
+    }
+
     @Test func `validation finds a broken shell script`() throws {
         let sandbox = try Sandbox()
         try place("#!/bin/zsh\nif true; then\n", at: sandbox.work.appending(path: "Scripts/select-xcode.zsh"))

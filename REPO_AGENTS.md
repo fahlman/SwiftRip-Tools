@@ -73,22 +73,25 @@ options. A command written wrongly does nothing and exits with 64.
   binary contains only arm64, and that it loads only libraries macOS provides. It
   prints each binary's minimum macOS and SDK without enforcing them.
 - `validate` performs repository validation.
-- `build` builds both tools from source and verifies them. This Mac lacks the build
-  tools, so build on GitHub instead:
+- `build` builds both tools from source and verifies them. Building HandBrake also
+  lists the libraries in it. It stops at a library whose license isn't recorded, and
+  a build of the pinned commit also stops if `LIBRARY_LICENSES.md` is different. This
+  Mac lacks the build tools, so build on GitHub instead:
   `gh workflow run prepare-tool-update.yml --ref <branch> -f handbrake_version=<version>`.
 - `package` packages completed builds. Packaging or publication is distinct from
   source validation.
 - `check-updates` compares the pins with the newest upstream releases.
 - `prepare` builds and packages a candidate, and writes it with its manifest, release
-  notes and source pins to `PreparedToolUpdate/`.
+  notes, library list and source pins to `PreparedToolUpdate/`.
 - `check-release` stops unless a release of the given versions could be published from
   this checkout. It changes nothing.
 - `publish` publishes the package in that folder, and builds nothing. It is the only
   code that makes a release: the automatic update runs it too. It writes the pins and
-  the release's notes itself. It stops if the release or its tag exists, unless the
-  folder was prepared from this checkout's commit, which must be the latest `main`, and
-  unless its pins are what the source tags name. See Releases before running it,
-  `sync-sources` or `notify-swiftrip`.
+  the release's notes itself. Only the package, and the list of the libraries in it,
+  come from the folder. It stops if the release or its tag exists, unless the folder was
+  prepared from this checkout's commit, which must be the latest `main`, and unless its
+  pins are what the source tags name. See Releases before running it, `sync-sources` or
+  `notify-swiftrip`.
 - `swift test --package-path Scripts` tests all of the above, and
   `Scripts/select-xcode.zsh`. The real commands run in throwaway copies of this
   repository, with fakes and local repositories in place of everything remote and
@@ -110,8 +113,8 @@ command here asks for every check on every commit.
 - **Fast check, for changes that touch no build, package, or release behavior**
   (documentation, repository settings, workflow wiring, a toolchain note):
   `swiftrip-tools validate`. It checks whitespace in every tracked file, that no
-  generated output is tracked, shell syntax, and that both manifests are readable and
-  agree. It reads the tracked files as they are in the working folder, so CI's clean
+  generated output is tracked, shell syntax, and that both manifests and the library
+  list are readable and agree. It reads the tracked files as they are in the working folder, so CI's clean
   checkout checks what is committed. It doesn't read untracked files, and a local
   edit can hide a fault that is already committed.
 - **Script tests**, for changes to anything in `Scripts/`:
@@ -122,6 +125,8 @@ command here asks for every check on every commit.
   Building already verifies the tools, so count that check once. A toolchain or
   minimum change needs that one build, not repeat runs. Where GitHub's runners can do
   it, use `Prepare Tool Update` instead of this Mac.
+- **Library list changes** (`LibraryLicenses.swift`): also one build of the pinned
+  commit, which compares the committed list with what was built.
 - **Verifier changes:** also verify the pinned package, as CI does.
 - **Packaging changes:** also check a candidate archive's contents and checksum, not a
   second run of the verifier.
@@ -130,7 +135,8 @@ command here asks for every check on every commit.
   changed download.
 - **Source pins:** `Manifest/sources.json` is the only place they are written. For a
   version pinned there, Prepare stops unless its tag names the pinned commit, and
-  the fast check compares the versions with the package manifest.
+  the fast check compares the versions with the package manifest and the HandBrake
+  commit with the generated library list.
 - **Reusing a result** needs the same commit, the same source pins, settings and
   dependencies, and the result must be a pass. An inconclusive or partial
   attempt does not count as one, and a later stage (a release, say) can need
@@ -161,9 +167,9 @@ command here asks for every check on every commit.
   the tests can replace either. It carries a token in settings, never on a command line.
 - `Upstream Updates` runs the steps of an automatic update as jobs on separate runners,
   each with only the access it needs. The jobs that tag and publish don't build the
-  tools, and publishing takes only the package from the build. The tests read that
-  workflow and run its commands with the settings it gives each. Keep every value it
-  passes to a command in `env:`.
+  tools, and publishing takes only the package and the list of the libraries in it from
+  the build. The tests read that workflow and run its commands with the settings it
+  gives each. Keep every value it passes to a command in `env:`.
 - Packages used: none. The upstream sources are the pinned tags of the
   SwiftRip-HandBrake and SwiftRip-libdvdcss repositories.
 
@@ -242,6 +248,9 @@ This records locations and does not grant authority to install anything:
 - Preserve exact upstream/fork revision checks and the app-relative libdvdcss
   loader patch. The pins are in `Manifest/sources.json`; documents point to it and
   don't repeat them.
+- `LIBRARY_LICENSES.md` is generated, and is the one document that repeats a pin.
+  For a library that a new HandBrake adds, or a license file that moved, read the
+  license, then record it in `LibraryLicenses.swift`.
 - Keep packages checksum-pinned. Updates must keep the consumer manifest,
   published assets, notices, and source offer consistent.
 - Follow `SECURITY.md` for private vulnerability reporting. Preserve the exact

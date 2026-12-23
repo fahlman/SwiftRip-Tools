@@ -49,18 +49,19 @@ struct SourceTests {
         #expect(try sandbox.sourceTag(tool) == before)
     }
 
-    @Test(arguments: ["the signature is not valid", "there is no signature", "another release was signed"])
+    @Test(arguments: ["the signature is not valid", "there is no signature", "another release was signed", "someone else signed"])
     func `HandBrake must have signed the release`(problem: String) throws {
         let upstream = sandbox.upstream(.handbrake)
         switch problem {
         case "the signature is not valid": try sandbox.turnOn("unverified")
+        case "someone else signed": try sandbox.turnOn("another-signer")
         case "there is no signature": try git("tag", "--force", "99.0.0", "HEAD", in: upstream)
         default:
             try git("tag", "--annotate", "-m", "Earlier", "98.0.0", "HEAD~1", in: upstream)
             try git("update-ref", "refs/tags/99.0.0", "refs/tags/98.0.0", in: upstream)
         }
         let result = try sandbox.update("sync-sources")
-        #expect(!result.succeeded && result.output.contains("signature on its tag 99.0.0"), "\(result)")
+        #expect(!result.succeeded && result.output.contains(problem == "someone else signed" ? "GitHub's answer: someone-else" : "signature on its tag 99.0.0"), "\(result)")
         #expect(try sandbox.sourceTag(.handbrake).isEmpty && sandbox.sourceTag(.libdvdcss).isEmpty)
     }
 

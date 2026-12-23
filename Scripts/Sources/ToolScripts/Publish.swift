@@ -29,8 +29,9 @@ struct Publisher {
     }
 
     /// Commits the pins for the update's package, publishes it as a release tagged at that
-    /// commit, then pushes the pins. Only the package comes from the prepared folder. What is
-    /// written about it is written here, from sources that were checked again.
+    /// commit, then pushes the pins. Only the package, and the build's list of the libraries
+    /// in it, come from the prepared folder. The rest of what is written about it is written
+    /// here, from sources that were checked again.
     mutating func publish(preparedIn folder: URL) throws {
         try context.requireTools(["gh", "git"])
         let start = try requireLatestBranch()
@@ -44,9 +45,10 @@ struct Publisher {
 
         try sources.write(to: context.sourcesFile)
         try manifest.write(to: context.manifestFile)
+        try Data(contentsOf: update.libraryList).write(to: context.libraryListFile)
         // The release holds the starting commit and these pins as just written. Nothing else
         // that is in this checkout, or comes into it, can be in the release.
-        let pins = ["Manifest/swiftrip-tools.json", "Manifest/sources.json"]
+        let pins = ["Manifest/swiftrip-tools.json", "Manifest/sources.json", "LIBRARY_LICENSES.md"]
         let pinned = try context.tree(of: start, with: pins)
         try context.validateRepository()
 
@@ -125,7 +127,8 @@ struct Publisher {
         guard prepared == revision else {
             throw ScriptError("""
                 The package was prepared from \(prepared), but this checkout is at \(revision).
-                Nothing was published. Prepare it again from the latest \(Settings.branch).
+                Nothing was published. If \(Settings.branch) is still at \(prepared), run this from a fresh copy of it.
+                Otherwise prepare it again from the latest \(Settings.branch).
                 """)
         }
         let sources = try ToolSources(contentsOf: update.sources)
@@ -136,6 +139,7 @@ struct Publisher {
             _ = try context.taggedSource(tool, WantedSource(version: sources[tool].version, commit: sources[tool].commit))
         }
         try requireFile(update.package, "prepared package")
+        try requireLibraryList(update.libraryList, for: sources.handbrake)
         let found = try PackageManifest(contentsOf: update.manifest)
         let expected = try PackageManifest(release, package: update.package)
         guard found == expected else {

@@ -21,7 +21,10 @@ extension Context {
                 try inBuildFolders(of: .libdvdcss, sources.libdvdcss) { try install(buildLibdvdcss(in: $0), as: .libdvdcss, in: tools) }
             }
             if chosen != .libdvdcss {
-                try inBuildFolders(of: .handbrake, sources.handbrake) { try install(buildHandBrake(in: $0), as: .handbrake, in: tools) }
+                try inBuildFolders(of: .handbrake, sources.handbrake) { folders in
+                    try install(buildHandBrake(in: folders), as: .handbrake, in: tools)
+                    try listLibraries(of: sources.handbrake, builtIn: folders.source)
+                }
             }
         }
         say("\nThe built tools are in \(artifacts.path)")
@@ -127,5 +130,16 @@ extension Context {
             "--build", folders.build.path, "--prefix", folders.prefix.path, "--launch", "--launch-jobs", "0",
         ], in: folders.source)
         return folders.build.appending(path: Tool.handbrake.fileName)
+    }
+
+    /// Lists the libraries in the new HandBrakeCLI. For the pinned HandBrake, that must be the
+    /// list this repository publishes.
+    private func listLibraries(of handbrake: PinnedSource, builtIn source: URL) throws {
+        let list = Data(try libraryList(of: handbrake, builtIn: source).utf8)
+        try list.write(to: builtLibraryListFile)
+        say("Listed its libraries in \(builtLibraryListFile.path)")
+        guard try handbrake.commit != pinnedSources().handbrake.commit || Data(contentsOf: libraryListFile) == list else {
+            throw ScriptError("LIBRARY_LICENSES.md doesn't match the libraries in this build. Compare it with: \(builtLibraryListFile.path)")
+        }
     }
 }
