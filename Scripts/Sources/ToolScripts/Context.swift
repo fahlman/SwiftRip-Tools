@@ -62,6 +62,13 @@ extension Context {
 
     /// Runs a tool and returns what it printed, without the line breaks at the end.
     func capture(_ tool: String, _ arguments: [String], in directory: URL? = nil, allowing accepted: Set<Int32> = [0]) throws -> String {
+        var text = Substring(String(decoding: try captureData(tool, arguments, in: directory, allowing: accepted), as: UTF8.self))
+        while text.last == "\n" { text.removeLast() }
+        return String(text)
+    }
+
+    /// Runs a tool and returns exactly what it printed.
+    func captureData(_ tool: String, _ arguments: [String], in directory: URL? = nil, allowing accepted: Set<Int32> = [0]) throws -> Data {
         let pipe = Pipe()
         let process = try start(tool, arguments, in: directory, input: nil, output: pipe)
         let data = try pipe.fileHandleForReading.readToEnd() ?? Data()
@@ -69,9 +76,7 @@ extension Context {
         guard accepted.contains(process.terminationStatus) else {
             throw failure(of: tool, status: process.terminationStatus)
         }
-        var text = Substring(String(decoding: data, as: UTF8.self))
-        while text.last == "\n" { text.removeLast() }
-        return String(text)
+        return data
     }
 
     /// Stops unless each tool is on the path, before any long work begins.
