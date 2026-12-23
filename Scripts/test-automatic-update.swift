@@ -50,6 +50,7 @@ git -C "${0:A:h}" rev-parse HEAD > "$output/tools-revision.txt"
 write_sources "$output/Manifest/sources.json"
 print -r -- "{\\"version\\":\\"$version\\",\\"artifactName\\":\\"$name\\",\\"url\\":\\"$url\\",\\"sha256\\":\\"$sha\\"}" > "$output/Manifest/swiftrip-tools.json"
 print -r -- "notes" > "$output/ReleaseNotes/$version.md"
+print -r -- "the archives that a build of commit \\`\(handbrakeCommit)\\` downloaded" > "$output/LIBRARY_LICENSES.md"
 print -r -- "${GH_TOKEN-}${GITHUB_TOKEN-}${SWIFTRIP_AUTOMATION_TOKEN-}" > "$FAKE_GH/prepare-settings"
 if [[ -f "$FAKE_GH/move-main-during-build" ]]; then
     export GIT_DIR="$FAKE_ORIGIN"
@@ -310,6 +311,12 @@ struct Sandbox {
     func contents(_ name: String) -> String {
         (try? String(contentsOf: fake.appending(path: name), encoding: .utf8)) ?? ""
     }
+    /// Makes the checkout's library list name another HandBrake commit.
+    func listLibraries(of commit: String) throws {
+        let list = work.appending(path: "LIBRARY_LICENSES.md")
+        try String(contentsOf: list, encoding: .utf8).replacing(#/commit `[0-9a-f]{40}`/#, with: "commit `\(commit)`")
+            .write(to: list, atomically: true, encoding: .utf8)
+    }
     /// "true" while release `id` is a draft, "false" once published, empty if absent.
     func draft(_ id: Int = 101) -> String { contents("releases/\(id)/draft") }
     var uploads: Int { contents("log").split(separator: "\n").filter { $0.contains("https://uploads.test/") }.count }
@@ -408,8 +415,9 @@ try test("the release, branch, and notification share one recorded commit") { sa
     let sources = try sandbox.file("Manifest/sources.json", at: tagged)
     expect(sources.contains("99.0.0") && sources.contains(handbrakeCommit), "the HandBrake source pin is current", result)
     expect(sources.contains("9.9.9") && sources.contains(libdvdcssCommit), "the libdvdcss source pin is current", result)
+    expect(try sandbox.file("LIBRARY_LICENSES.md", at: tagged).contains(handbrakeCommit), "the library list is this build's", result)
     let changed = try git("diff", "--name-only", "\(tagged)~1", tagged, in: sandbox.origin)
-    expect(changed == "Manifest/sources.json\nManifest/swiftrip-tools.json", "nothing else is rewritten", result)
+    expect(changed == "LIBRARY_LICENSES.md\nManifest/sources.json\nManifest/swiftrip-tools.json", "nothing else is rewritten", result)
 }
 
 try test("a release that cannot be created changes nothing, and the next run succeeds") { sandbox in
@@ -553,6 +561,7 @@ try test("repository validation finds committed files that Git ignores") { sandb
 try test("repository validation compares the package with the source pins") { sandbox in
     let manifest = sandbox.work.appending(path: "Manifest/swiftrip-tools.json")
     let original = try String(contentsOf: manifest, encoding: .utf8).trimmingCharacters(in: .newlines)
+    try sandbox.listLibraries(of: handbrakeCommit)
     for (version, valid) in [("handbrake-99.0.0-libdvdcss-9.9.9", true), (releaseTag, true),
                              ("handbrake-99.0.0-libdvdcss-9.9.90", false), ("handbrake-98.0.0-libdvdcss-9.9.9", false)] {
         try write(original.replacing(/"version": "[^"]*"/, with: "\"version\": \"\(version)\""), to: manifest)
@@ -561,6 +570,12 @@ try test("repository validation compares the package with the source pins") { sa
         let result = try run(["Scripts/validate-repo.zsh"], in: sandbox.work)
         expect((result.status == 0) == valid, "\(version) is \(valid ? "accepted" : "refused")", result)
     }
+}
+
+try test("repository validation finds a library list for another HandBrake") { sandbox in
+    try sandbox.listLibraries(of: handbrakeCommit)
+    let result = try run(["Scripts/validate-repo.zsh"], in: sandbox.work)
+    expect(result.status != 0 && result.output.contains("LIBRARY_LICENSES.md"), "the wrong list is found", result)
 }
 
 try test("a publish whose response is lost is verified and completed") { sandbox in
@@ -857,6 +872,9 @@ try test("a prepared folder that disagrees with itself is not published") { sand
     }
     try expectRefused("a folder without its sources") {
         try FileManager.default.removeItem(at: folder.appending(path: "Manifest/sources.json"))
+    }
+    try expectRefused("a folder without its library list") {
+        try FileManager.default.removeItem(at: folder.appending(path: "LIBRARY_LICENSES.md"))
     }
 }
 
