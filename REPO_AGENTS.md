@@ -146,7 +146,9 @@ command here asks for every check on every commit.
 - `Scripts/` owns the build and packaging workflow; `Manifest/` owns package
   URLs and checksums. `Source/`, `Build/`, `Artifacts/`, `Packages/`, and
   `PreparedToolUpdate/` contain source workspaces or generated outputs; do not
-  treat generated binaries as source changes.
+  treat generated binaries as source changes. A build checks out its source in
+  `Build/` and removes it when it ends. It stops if a copy is already there, which
+  may hold someone's changes.
 - `Scripts/lib/common.zsh` holds what the other scripts share. Scripts may use
   it and call one another; it depends on none of them.
 - Packages used: none. The upstream sources are the pinned tags of the

@@ -85,6 +85,49 @@ videolan_git_retry() {
     return 1
 }
 
+# Removes the source copy that this build made, and never one that was there before it.
+# Builds run this however they end: zsh skips EXIT's trap when a function's command fails,
+# and runs ZERR's.
+OWN_SOURCE_DIR=""
+remove_own_source() {
+    if [[ -n "$OWN_SOURCE_DIR" && "$ZSH_SUBSHELL" == 0 ]]; then
+        rm -rf "$OWN_SOURCE_DIR"
+        OWN_SOURCE_DIR=""
+    fi
+}
+
+# Checks out exactly the pinned commit into source_dir, for this build alone. No copy is
+# used twice: Git can miss changed files, and HandBrake builds from archives left in its
+# copy even when their checksums are wrong. A copy that is already there may hold
+# someone's work, so the build stops and leaves it.
+prepare_pinned_source() {
+    local label="$1"
+    local source_dir="$2"
+    local repository_url="$3"
+    local tag="$4"
+    local commit="$5"
+    local actual_commit
+
+    if [[ -e "$source_dir" || -L "$source_dir" ]]; then
+        echo "ERROR: A copy of the $label source is already there: $source_dir" >&2
+        echo "It may hold someone's changes, or an interrupted build left it, so it was left alone." >&2
+        echo "Move it, or delete it if nobody needs it, then build again." >&2
+        exit 1
+    fi
+
+    echo "Checking out SwiftRip $label source..."
+    git clone --depth 1 --branch "$tag" "$repository_url" "$source_dir"
+    OWN_SOURCE_DIR="$source_dir"
+
+    actual_commit="$(git -C "$source_dir" rev-parse HEAD)"
+    if [[ "$actual_commit" != "$commit" ]]; then
+        echo "ERROR: SwiftRip $label source revision mismatch." >&2
+        echo "Expected: $commit" >&2
+        echo "Actual:   $actual_commit" >&2
+        exit 1
+    fi
+}
+
 require_file() {
     local file_path="$1"
     local label="${2:-file}"
