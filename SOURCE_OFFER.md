@@ -21,6 +21,8 @@ SwiftRip-Tools currently builds:
 - HandBrakeCLI from the SwiftRip-HandBrake fork tag `swiftrip-handbrake-1.11.2`
 - libdvdcss from the SwiftRip-libdvdcss source tag `swiftrip-libdvdcss-1.6.0`
 
+HandBrake builds other free libraries into HandBrakeCLI. [Libraries in HandBrakeCLI](LIBRARY_LICENSES.md) lists the exact source archive of each one, and HandBrake's own changes to them are in the fork's `contrib` folder.
+
 The exact upstream URLs, SwiftRip source tags, and commit pins are recorded in:
 
 ```text

@@ -84,6 +84,7 @@ ARTIFACT_NAME="$(swiftrip_tools_artifact_name "$PACKAGE_VERSION")"
 RELEASE_TAG="$PACKAGE_VERSION"
 PACKAGE_PATH="$PREPARED_DIR/Packages/$ARTIFACT_NAME"
 RELEASE_NOTES_PATH="$PREPARED_DIR/ReleaseNotes/${PACKAGE_VERSION}.md"
+LIBRARY_LIST_PATH="$PREPARED_DIR/LIBRARY_LICENSES.md"
 
 update_assignment() {
     local file_path="$1"
@@ -269,12 +270,14 @@ require_prepared_package() {
 
     if [[ "$PREPARED_REVISION" != "$START_REVISION" ]]; then
         echo "ERROR: The package was prepared from $PREPARED_REVISION, but this checkout is at $START_REVISION." >&2
-        echo "Nothing was published. Prepare it again from the latest $TARGET_BRANCH." >&2
+        echo "Nothing was published. If $TARGET_BRANCH is still at $PREPARED_REVISION, run this from a fresh copy of it." >&2
+        echo "Otherwise prepare it again from the latest $TARGET_BRANCH." >&2
         exit 1
     fi
 
     require_file "$PACKAGE_PATH" "prepared package"
     require_file "$RELEASE_NOTES_PATH" "prepared release notes"
+    require_file "$LIBRARY_LIST_PATH" "prepared library list"
     expected="$PACKAGE_VERSION $ARTIFACT_NAME https://github.com/$TOOLS_REPOSITORY/releases/download/$RELEASE_TAG/$ARTIFACT_NAME $(sha256_file "$PACKAGE_PATH")"
     found="$(json_value "$PREPARED_MANIFEST" version) $(json_value "$PREPARED_MANIFEST" artifactName) $(json_value "$PREPARED_MANIFEST" url) $(json_value "$PREPARED_MANIFEST" sha256)"
     if [[ "$found" != "$expected" ]]; then
@@ -310,6 +313,7 @@ OLD_PACKAGE_VERSION="$(json_value "$ROOT_DIR/Manifest/swiftrip-tools.json" versi
 
 echo "Updating SwiftRip-Tools manifests and provenance..."
 /bin/cp "$PREPARED_MANIFEST" "$ROOT_DIR/Manifest/swiftrip-tools.json"
+/bin/cp "$LIBRARY_LIST_PATH" "$ROOT_DIR/LIBRARY_LICENSES.md"
 update_assignment "$HANDBRAKE_SCRIPT" "HANDBRAKE_VERSION" "$HANDBRAKE_VERSION"
 update_assignment "$HANDBRAKE_SCRIPT" "HANDBRAKE_SWIFTRIP_TAG" "$HANDBRAKE_TAG"
 update_assignment "$HANDBRAKE_SCRIPT" "HANDBRAKE_SWIFTRIP_COMMIT" "$HANDBRAKE_COMMIT"
@@ -336,6 +340,7 @@ pin_paths=(
     README.md
     SOURCE_OFFER.md
     THIRD_PARTY_NOTICES.md
+    LIBRARY_LICENSES.md
 )
 # The release holds the commit this checkout started at and these pins as just written.
 # Nothing else that is in this checkout, or comes into it, can be in the release.
