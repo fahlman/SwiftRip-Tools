@@ -107,9 +107,9 @@ command here asks for every check on every commit.
   (documentation, repository settings, workflow wiring, a toolchain note):
   `swiftrip-tools validate`. It checks whitespace in every tracked file, that no
   generated output is tracked, shell syntax, and that both manifests and the library
-  list are readable and agree. It reads the tracked files as they are in the working folder, so CI's clean
-  checkout checks what is committed. It doesn't read untracked files, and a local
-  edit can hide a fault that is already committed.
+  list are readable and agree. It reads the tracked files as they are in the working
+  folder, so CI's clean checkout checks what is committed. It doesn't read untracked
+  files, and a local edit can hide a fault that is already committed.
 - **Script tests**, for changes to anything in `Scripts/`:
   `swift test --package-path Scripts`. They prove nothing about the real sources,
   builds, downloads or GitHub.
