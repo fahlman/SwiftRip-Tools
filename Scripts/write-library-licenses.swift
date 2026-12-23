@@ -25,11 +25,12 @@ struct License {
 let licenses = [
     "ffmpeg": License(library: "FFmpeg", name: "GPL-2.0-or-later, because HandBrake builds it with --enable-gpl",
                       files: ["LICENSE.md", "COPYING.GPLv2", "COPYING.LGPLv2.1"]),
-    "freetype": License(library: "FreeType", name: "FTL OR GPL-2.0-or-later",
+    // It names zlib and HarfBuzz code too, but HandBrake builds it with the Mac's zlib and without HarfBuzz.
+    "freetype": License(library: "FreeType", name: "(FTL OR GPL-2.0-or-later) AND MIT",
                         files: ["LICENSE.TXT", "docs/GPLv2.TXT", "docs/FTL.TXT", "src/bdf/README", "src/pcf/README"]),
     "fribidi": License(library: "FriBidi", name: "LGPL-2.1-or-later", files: ["COPYING"]),
-    "harfbuzz": License(library: "HarfBuzz", name: "MIT-Modern-Variant", files: ["COPYING", "src/ms-use/COPYING"]),
-    "jansson": License(library: "Jansson", name: "MIT", files: ["LICENSE"]),
+    "harfbuzz": License(library: "HarfBuzz", name: "MIT-Modern-Variant AND MIT", files: ["COPYING", "src/ms-use/COPYING"]),
+    "jansson": License(library: "Jansson", name: "MIT AND dtoa", files: ["LICENSE"]),
     "lame": License(library: "LAME", name: "LGPL-2.0-or-later", files: ["LICENSE", "COPYING"]),
     "libass": License(library: "libass", name: "ISC", files: ["COPYING"]),
     "libbluray": License(library: "libbluray", name: "LGPL-2.1-or-later", files: ["COPYING", "contrib/libudfread/COPYING"]),

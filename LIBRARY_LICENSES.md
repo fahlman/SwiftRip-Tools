@@ -10,10 +10,10 @@ This list was made from the archives that a build of SwiftRip-HandBrake commit `
 | --- | --- | --- |
 | dav1d | 1.5.3 | BSD-2-Clause |
 | FFmpeg | 8.0.2 | GPL-2.0-or-later, because HandBrake builds it with --enable-gpl |
-| FreeType | 2.14.1 | FTL OR GPL-2.0-or-later |
+| FreeType | 2.14.1 | (FTL OR GPL-2.0-or-later) AND MIT |
 | FriBidi | 1.0.16 | LGPL-2.1-or-later |
-| HarfBuzz | 12.2.0 | MIT-Modern-Variant |
-| Jansson | 2.15.0 | MIT |
+| HarfBuzz | 12.2.0 | MIT-Modern-Variant AND MIT |
+| Jansson | 2.15.0 | MIT AND dtoa |
 | LAME | 3.100 | LGPL-2.0-or-later |
 | libass | 0.17.4 | ISC |
 | libbluray | 1.4.0 | LGPL-2.1-or-later |
@@ -1171,7 +1171,7 @@ That's all there is to it!
 ## FreeType
 
 - Version: 2.14.1
-- License: FTL OR GPL-2.0-or-later
+- License: (FTL OR GPL-2.0-or-later) AND MIT
 - Source: <https://github.com/HandBrake/HandBrake-contribs/releases/download/contribs2/freetype-2.14.1.tar.gz>
 - SHA-256: `174d9e53402e1bf9ec7277e22ec199ba3e55a6be2c0740cb18c0ee9850fc8c34`
 
@@ -2521,7 +2521,7 @@ That's all there is to it!
 ## HarfBuzz
 
 - Version: 12.2.0
-- License: MIT-Modern-Variant
+- License: MIT-Modern-Variant AND MIT
 - Source: <https://github.com/HandBrake/HandBrake-contribs/releases/download/contribs2/harfbuzz-12.2.0.tar.xz>
 - SHA-256: `ecb603aa426a8b24665718667bda64a84c1504db7454ee4cadbd362eea64e545`
 
@@ -2601,7 +2601,7 @@ PROVIDE MAINTENANCE, SUPPORT, UPDATES, ENHANCEMENTS, OR MODIFICATIONS.
 ## Jansson
 
 - Version: 2.15.0
-- License: MIT
+- License: MIT AND dtoa
 - Source: <https://github.com/HandBrake/HandBrake-contribs/releases/download/contribs2/jansson-2.15.0.tar.bz2>
 - SHA-256: `a7eac7765000373165f9373eb748be039c10b2efc00be9af3467ec92357d8954`
 
