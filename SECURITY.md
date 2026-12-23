@@ -8,7 +8,7 @@ Only the package version currently referenced by `Manifest/` is supported.
 
 ## Reporting a Vulnerability
 
-Report vulnerabilities privately to the repository owner rather than opening a public issue with exploit details.
+On this repository's **Security** page, use [**Report a vulnerability**](https://github.com/fahlman/SwiftRip-Tools/security/advisories/new) to send a private report to the maintainers. Please keep details out of public issues.
 
 Include:
 
