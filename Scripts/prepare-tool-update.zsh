@@ -196,6 +196,8 @@ for arch in arm64; do
 
     "$SCRIPT_DIR/package-swiftrip-tools.zsh" --arch "$arch"
 
+    cp "$ROOT_DIR/Build/handbrake/LIBRARY_LICENSES.md" "$OUTPUT_DIR/LIBRARY_LICENSES.md"
+
     package_path="$ROOT_DIR/Packages/$artifact_name"
     require_file "$package_path" "$arch package"
 
@@ -227,7 +229,7 @@ Prepared SwiftRip-Tools package set for SwiftRip.app.
 
 ## Components
 
-- HandBrakeCLI: ${HANDBRAKE_VERSION}
+- HandBrakeCLI: ${HANDBRAKE_VERSION}, which contains [other free libraries](https://github.com/${TOOLS_REPOSITORY}/blob/${RELEASE_TAG}/LIBRARY_LICENSES.md)
 - libdvdcss: ${LIBDVDCSS_VERSION}
 
 ## Assets
@@ -243,7 +245,7 @@ Prepared SwiftRip-Tools package set for SwiftRip.app.
 - SwiftRip libdvdcss source tag: \`${LIBDVDCSS_TAG}\`
 - SwiftRip libdvdcss pinned commit: \`${LIBDVDCSS_COMMIT}\`
 
-The generated manifests pin the candidate release asset URLs and SHA-256 checksums. The automated workflow publishes these assets after the build and verification steps succeed.
+The generated manifests pin the candidate release asset URLs and SHA-256 checksums. The assets are published after the build and verification steps succeed.
 EOF
 
 diff -u "$ROOT_DIR/Manifest/swiftrip-tools.json" "$OUTPUT_DIR/Manifest/swiftrip-tools.json" > "$OUTPUT_DIR/manifest.diff" || true
@@ -274,6 +276,7 @@ cat > "$summary_path" <<EOF
 - \`Manifest/sources.json\`
 - \`tools-revision.txt\`
 - \`ReleaseNotes/${PACKAGE_VERSION}.md\`
+- \`LIBRARY_LICENSES.md\`
 - \`manifest.diff\`
 - Candidate package tarballs under \`Packages/\`
 

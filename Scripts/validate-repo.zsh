@@ -53,4 +53,11 @@ if [[ "$MANIFEST_VERSION" != "$PINNED_VERSION" && "$MANIFEST_VERSION" != "$PINNE
     exit 1
 fi
 
+echo "Checking the library list is for the pinned HandBrake..."
+if ! grep -Fq "commit \`$HANDBRAKE_COMMIT\` downloaded" "$ROOT_DIR/LIBRARY_LICENSES.md"; then
+    echo "ERROR: LIBRARY_LICENSES.md doesn't list the libraries of the pinned HandBrake."
+    echo "A build of that commit writes the right list to Build/handbrake/LIBRARY_LICENSES.md."
+    exit 1
+fi
+
 echo "SwiftRip-Tools repository validation passed."
