@@ -57,21 +57,12 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-require_value "HandBrake version" "$HANDBRAKE_VERSION"
-require_value "libdvdcss version" "$LIBDVDCSS_VERSION"
+require_version HandBrake "$HANDBRAKE_VERSION"
+require_version libdvdcss "$LIBDVDCSS_VERSION"
 require_value "SWIFTRIP_AUTOMATION_TOKEN" "$AUTOMATION_TOKEN"
 require_command git
 require_command gh
 require_command python3
-
-if [[ ! "$HANDBRAKE_VERSION" =~ '^[0-9]+(\.[0-9]+){1,3}$' ]]; then
-    echo "ERROR: Invalid HandBrake version: $HANDBRAKE_VERSION" >&2
-    exit 64
-fi
-if [[ ! "$LIBDVDCSS_VERSION" =~ '^[0-9]+(\.[0-9]+){1,3}$' ]]; then
-    echo "ERROR: Invalid libdvdcss version: $LIBDVDCSS_VERSION" >&2
-    exit 64
-fi
 
 # Each step below is given the settings it uses, and no others.
 unset SWIFTRIP_AUTOMATION_TOKEN GITHUB_TOKEN GH_TOKEN
@@ -88,29 +79,13 @@ echo "App repo:   $SWIFTRIP_REPOSITORY"
 # publishing.
 GH_TOKEN="$AUTOMATION_TOKEN" "$PUBLISH_SCRIPT" --check "$HANDBRAKE_VERSION" "$LIBDVDCSS_VERSION"
 
-SOURCE_METADATA="$WORK_DIR/source.env"
 SWIFTRIP_AUTOMATION_TOKEN="$AUTOMATION_TOKEN" \
     "$SYNC_SCRIPT" \
     --handbrake-version "$HANDBRAKE_VERSION" \
     --libdvdcss-version "$LIBDVDCSS_VERSION" \
-    --output-file "$SOURCE_METADATA"
+    --output-file "$WORK_DIR/sources.json"
 
-# The synchronization script writes only validated hexadecimal commits and
-# version/tag values. Keep the generated metadata private to this job.
-source "$SOURCE_METADATA"
-
-SWIFTRIP_HANDBRAKE_VERSION="$HANDBRAKE_VERSION" \
-    SWIFTRIP_HANDBRAKE_REPOSITORY_URL="https://github.com/fahlman/SwiftRip-HandBrake.git" \
-    SWIFTRIP_HANDBRAKE_SWIFTRIP_TAG="$handbrake_tag" \
-    SWIFTRIP_HANDBRAKE_SWIFTRIP_COMMIT="$handbrake_commit" \
-    SWIFTRIP_LIBDVDCSS_VERSION="$LIBDVDCSS_VERSION" \
-    SWIFTRIP_LIBDVDCSS_REPOSITORY_URL="https://github.com/fahlman/SwiftRip-libdvdcss.git" \
-    SWIFTRIP_LIBDVDCSS_SWIFTRIP_TAG="$libdvdcss_tag" \
-    SWIFTRIP_LIBDVDCSS_SWIFTRIP_COMMIT="$libdvdcss_commit" \
-    "$PREPARE_SCRIPT" \
-    --handbrake-version "$HANDBRAKE_VERSION" \
-    --libdvdcss-version "$LIBDVDCSS_VERSION" \
-    --output-dir "$OUTPUT_DIR"
+SWIFTRIP_TOOLS_SOURCES="$WORK_DIR/sources.json" "$PREPARE_SCRIPT" --output-dir "$OUTPUT_DIR"
 
 GH_TOKEN="$AUTOMATION_TOKEN" \
     GIT_AUTHOR_NAME="SwiftRip upstream automation" \
@@ -122,14 +97,15 @@ GH_TOKEN="$AUTOMATION_TOKEN" \
 PACKAGE_VERSION="$(json_value "$ROOT_DIR/Manifest/swiftrip-tools.json" version)"
 RELEASE_TAG="$PACKAGE_VERSION"
 TOOLS_REVISION="$(<"$OUTPUT_DIR/published-revision.txt")"
+read_sources "$PINNED_SOURCES_FILE"
 
 echo "Dispatching tool update to SwiftRip at $TOOLS_REVISION..."
-/usr/bin/python3 - "$SWIFTRIP_REPOSITORY" "$TOOLS_REVISION" "$PACKAGE_VERSION" "$RELEASE_TAG" "$HANDBRAKE_VERSION" "$handbrake_tag" "$handbrake_commit" "$LIBDVDCSS_VERSION" "$libdvdcss_tag" "$libdvdcss_commit" <<'PY' | GH_TOKEN="$AUTOMATION_TOKEN" gh api --method POST "repos/$SWIFTRIP_REPOSITORY/dispatches" --input -
+/usr/bin/python3 - "$TOOLS_REPOSITORY" "$TOOLS_REVISION" "$PACKAGE_VERSION" "$RELEASE_TAG" "$HANDBRAKE_VERSION" "$HANDBRAKE_TAG" "$HANDBRAKE_COMMIT" "$LIBDVDCSS_VERSION" "$LIBDVDCSS_TAG" "$LIBDVDCSS_COMMIT" <<'PY' | GH_TOKEN="$AUTOMATION_TOKEN" gh api --method POST "repos/$SWIFTRIP_REPOSITORY/dispatches" --input -
 import json
 import sys
 
 (
-    repository,
+    tools_repository,
     tools_revision,
     package_version,
     release_tag,
@@ -145,7 +121,7 @@ json.dump(
     {
         "event_type": "swiftrip-tools-updated",
         "client_payload": {
-            "tools_repository": "fahlman/SwiftRip-Tools",
+            "tools_repository": tools_repository,
             "tools_revision": tools_revision,
             "package_version": package_version,
             "tools_release_tag": release_tag,

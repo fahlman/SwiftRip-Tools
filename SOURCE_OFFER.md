@@ -18,39 +18,28 @@ It includes build scripts, package manifests, source provenance, and documentati
 
 SwiftRip-Tools currently builds:
 
-- HandBrakeCLI from the SwiftRip-HandBrake fork tag `swiftrip-handbrake-1.11.2`
-- libdvdcss from the SwiftRip-libdvdcss source tag `swiftrip-libdvdcss-1.6.0`
+- HandBrakeCLI from the tag `swiftrip-handbrake-<version>` in https://github.com/fahlman/SwiftRip-HandBrake
+- libdvdcss from the tag `swiftrip-libdvdcss-<version>` in https://github.com/fahlman/SwiftRip-libdvdcss
 
 HandBrake builds other free libraries into HandBrakeCLI. [Libraries in HandBrakeCLI](LIBRARY_LICENSES.md) lists the exact source archive of each one, and HandBrake's own changes to them are in the fork's `contrib` folder.
 
-The exact upstream URLs, SwiftRip source tags, and commit pins are recorded in:
+The version of each, and the exact commit it is built from, are recorded in:
 
 ```text
-Scripts/build-handbrakecli.zsh
-Scripts/build-libdvdcss.zsh
+Manifest/sources.json
 ```
+
+The publishing script tags each release at the commit of this repository that holds its copy of that file, and its notes give the same tags and commits. Before rebuilding a release, see [Earlier Releases](#earlier-releases).
 
 Generated source checkouts, build folders, binary artifacts, and package tarballs are intentionally not committed to Git. They are reproduced locally by the build scripts or downloaded from the pinned GitHub release assets referenced by `Manifest/`.
 
 ## HandBrake Fork
 
-SwiftRip's app-specific HandBrake change is tracked in:
-
-```text
-https://github.com/fahlman/SwiftRip-HandBrake/tree/swiftrip-handbrake-1.11.2
-```
-
-That tag is pinned by commit hash in `Scripts/build-handbrakecli.zsh`. The fork patch adjusts HandBrake's libdvdread contribution so the bundled `HandBrakeCLI` can load `libdvdcss.2.dylib` from SwiftRip.app's `Contents/Frameworks` directory instead of relying on `/usr/local/lib`.
+SwiftRip's app-specific HandBrake change is in the `swiftrip-handbrake-<version>` tag, on top of the upstream release. The fork patch adjusts HandBrake's libdvdread contribution so the bundled `HandBrakeCLI` can load `libdvdcss.2.dylib` from SwiftRip.app's `Contents/Frameworks` directory instead of relying on `/usr/local/lib`.
 
 ## libdvdcss Source Pin
 
-SwiftRip's libdvdcss source pin is tracked in:
-
-```text
-https://github.com/fahlman/SwiftRip-libdvdcss/tree/swiftrip-libdvdcss-1.6.0
-```
-
-That tag points at VideoLAN's upstream libdvdcss 1.6.0 commit `9de0528e142d6dd31c4d198130d4a48ff3397d2b` and is pinned by commit hash in `Scripts/build-libdvdcss.zsh`.
+The `swiftrip-libdvdcss-<version>` tag points at VideoLAN's own commit for that release, unchanged.
 
 ## Rebuilding
 
@@ -79,7 +68,7 @@ Scripts/publish-swiftrip-tools.zsh
 
 The releases below were published before Intel builds were retired. Their packages, Intel and Apple silicon, stay available unchanged. Rebuild a package from the commit listed for its release, not from the release tag. That commit first recorded the package's SHA-256 in `Manifest/`, and its build scripts pin the sources listed. For the Intel package, run `Scripts/bootstrap-tools.zsh --force --arch x86_64` there.
 
-For a later release, check its release tag first. At that commit, `Manifest/swiftrip-tools.json` must have the SHA-256 of the package you have, and the build scripts must pin the versions in its name. `Scripts/publish-swiftrip-tools.zsh` makes sure of both for every release it publishes. If either differs, don't rebuild from the tag. Use the verified commit listed for that release here; a release published any other way needs such an entry.
+For a later release, check its release tag first. At that commit, `Manifest/swiftrip-tools.json` must have the SHA-256 of the package you have, and `Manifest/sources.json` must give the versions in its name. `Scripts/publish-swiftrip-tools.zsh` makes sure of both for every release it publishes. If either differs, don't rebuild from the tag. Use the verified commit listed for that release here; a release published any other way needs such an entry.
 
 - `handbrake-1.11.2-libdvdcss-1.6.0`
   - **Rebuild from:** `75e00ec5bc50c790122712f8e41ee03552718ffc`.

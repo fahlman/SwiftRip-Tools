@@ -4,16 +4,10 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 COMMON_SCRIPT="$SCRIPT_DIR/lib/common.zsh"
-HANDBRAKE_SCRIPT="$SCRIPT_DIR/build-handbrakecli.zsh"
-LIBDVDCSS_SCRIPT="$SCRIPT_DIR/build-libdvdcss.zsh"
 DEFAULT_OUTPUT_DIR="$ROOT_DIR/PreparedToolUpdate"
 OUTPUT_DIR="$DEFAULT_OUTPUT_DIR"
 HANDBRAKE_VERSION_INPUT=""
 LIBDVDCSS_VERSION_INPUT=""
-TOOLS_REPOSITORY="${SWIFTRIP_TOOLS_REPOSITORY:-fahlman/SwiftRip-Tools}"
-HANDBRAKE_UPSTREAM_REPOSITORY_URL="${SWIFTRIP_HANDBRAKE_UPSTREAM_REPOSITORY_URL:-https://github.com/HandBrake/HandBrake.git}"
-HANDBRAKE_SWIFTRIP_REPOSITORY_URL="${SWIFTRIP_HANDBRAKE_REPOSITORY_URL:-https://github.com/fahlman/SwiftRip-HandBrake.git}"
-LIBDVDCSS_SWIFTRIP_REPOSITORY_URL="${SWIFTRIP_LIBDVDCSS_REPOSITORY_URL:-https://github.com/fahlman/SwiftRip-libdvdcss.git}"
 
 # shellcheck source=/dev/null
 source "$COMMON_SCRIPT"
@@ -56,64 +50,32 @@ write_manifest() {
 EOF
 }
 
-# What publish-swiftrip-tools.zsh records as this repository's pins, and the commit
-# whose scripts made the package. Uncommitted changes add "-dirty", which it refuses.
-write_sources() {
-    local tools_revision changes
-
-    tools_revision="$(git -C "$ROOT_DIR" rev-parse HEAD)"
-    changes="$(uncommitted_changes "$ROOT_DIR")"
-    if [[ -n "$changes" ]]; then
-        tools_revision+="-dirty"
-    fi
-    cat > "$1" <<EOF
-{
-  "toolsRevision": $(json_escape "$tools_revision"),
-  "handbrake": {
-    "version": $(json_escape "$HANDBRAKE_VERSION"),
-    "tag": $(json_escape "$HANDBRAKE_SWIFTRIP_TAG"),
-    "commit": $(json_escape "$HANDBRAKE_SWIFTRIP_COMMIT")
-  },
-  "libdvdcss": {
-    "version": $(json_escape "$LIBDVDCSS_VERSION"),
-    "tag": $(json_escape "$LIBDVDCSS_SWIFTRIP_TAG"),
-    "commit": $(json_escape "$LIBDVDCSS_SWIFTRIP_COMMIT")
-  }
-}
-EOF
-}
-
-resolve_tag_commit() {
-    local repository_url="$1"
-    local tag_name="$2"
+# Prints the commit that a SwiftRip source tag names, which must be the pinned one if
+# this version is pinned.
+require_source_commit() {
+    local label="$1"
+    local repository_url="$2"
+    local tag="$3"
+    local pinned="$4"
     local commit
 
-    commit="$(
-        git ls-remote --tags "$repository_url" "refs/tags/${tag_name}^{}" \
-            | /usr/bin/awk '{ print $1; exit }'
-    )"
+    if ! commit="$(source_tag_commit "$repository_url" "$tag")"; then
+        echo "ERROR: Could not look up the $label source tag $tag, so it may or may not exist." >&2
+        exit 1
+    fi
     if [[ -z "$commit" ]]; then
-        commit="$(
-            git ls-remote --tags "$repository_url" "refs/tags/${tag_name}" \
-                | /usr/bin/awk '{ print $1; exit }'
-        )"
+        echo "ERROR: The $label source tag does not exist: $tag" >&2
+        echo "Create it with sync-upstream-sources.zsh before preparing SwiftRip-Tools packages." >&2
+        exit 1
+    fi
+    if [[ -n "$pinned" && "$pinned" != "$commit" ]]; then
+        echo "ERROR: $label source tag $tag does not match the pinned commit." >&2
+        echo "Pinned: $pinned" >&2
+        echo "Tag:    $commit" >&2
+        exit 1
     fi
 
     print -r -- "$commit"
-}
-
-# A caller that already recorded a source commit must build that commit.
-require_supplied_commit() {
-    local label="$1"
-    local supplied="$2"
-    local resolved="$3"
-
-    if [[ -n "$supplied" && "$supplied" != "$resolved" ]]; then
-        echo "ERROR: $label source tag does not match the supplied commit." >&2
-        echo "Supplied: $supplied" >&2
-        echo "Resolved: $resolved" >&2
-        exit 1
-    fi
 }
 
 while [[ $# -gt 0 ]]; do
@@ -162,28 +124,20 @@ if [[ "$OUTPUT_DIR" != "$DEFAULT_OUTPUT_DIR" && ( -e "$OUTPUT_DIR" || -L "$OUTPU
     exit 1
 fi
 
-if [[ -z "$HANDBRAKE_VERSION_INPUT" ]]; then
-    HANDBRAKE_VERSION_INPUT="$(read_assignment "$HANDBRAKE_SCRIPT" "HANDBRAKE_VERSION")"
+# A version that is not the pinned one has no pinned commit to compare with its tag.
+read_sources "$SOURCES_FILE"
+if [[ -n "$HANDBRAKE_VERSION_INPUT" && "${HANDBRAKE_VERSION_INPUT#v}" != "$HANDBRAKE_VERSION" ]]; then
+    HANDBRAKE_VERSION="${HANDBRAKE_VERSION_INPUT#v}"
+    HANDBRAKE_COMMIT=""
 fi
-if [[ -z "$LIBDVDCSS_VERSION_INPUT" ]]; then
-    LIBDVDCSS_VERSION_INPUT="$(read_assignment "$LIBDVDCSS_SCRIPT" "LIBDVDCSS_VERSION")"
+if [[ -n "$LIBDVDCSS_VERSION_INPUT" && "${LIBDVDCSS_VERSION_INPUT#v}" != "$LIBDVDCSS_VERSION" ]]; then
+    LIBDVDCSS_VERSION="${LIBDVDCSS_VERSION_INPUT#v}"
+    LIBDVDCSS_COMMIT=""
 fi
+require_version HandBrake "$HANDBRAKE_VERSION"
+require_version libdvdcss "$LIBDVDCSS_VERSION"
+set_source_tags
 
-HANDBRAKE_VERSION="${HANDBRAKE_VERSION_INPUT#v}"
-LIBDVDCSS_VERSION="${LIBDVDCSS_VERSION_INPUT#v}"
-require_value "handbrake version" "$HANDBRAKE_VERSION"
-require_value "libdvdcss version" "$LIBDVDCSS_VERSION"
-if [[ ! "$HANDBRAKE_VERSION" =~ '^[0-9]+(\.[0-9]+){1,3}$' ]]; then
-    echo "ERROR: HandBrake version must look like 1.11.2." >&2
-    exit 64
-fi
-if [[ ! "$LIBDVDCSS_VERSION" =~ '^[0-9]+(\.[0-9]+){1,3}$' ]]; then
-    echo "ERROR: libdvdcss version must look like 1.6.0." >&2
-    exit 64
-fi
-
-LIBDVDCSS_SWIFTRIP_TAG="swiftrip-libdvdcss-${LIBDVDCSS_VERSION}"
-HANDBRAKE_SWIFTRIP_TAG="swiftrip-handbrake-${HANDBRAKE_VERSION}"
 PACKAGE_VERSION="$(swiftrip_tools_package_version "$HANDBRAKE_VERSION" "$LIBDVDCSS_VERSION")"
 RELEASE_TAG="$PACKAGE_VERSION"
 RELEASE_BASE_URL="https://github.com/${TOOLS_REPOSITORY}/releases/download/${RELEASE_TAG}"
@@ -192,44 +146,14 @@ echo "SwiftRip-Tools prepare update"
 echo "Root:             $ROOT_DIR"
 echo "Output:           $OUTPUT_DIR"
 echo "HandBrake:        $HANDBRAKE_VERSION"
-echo "HandBrake fork:   $HANDBRAKE_SWIFTRIP_TAG"
+echo "HandBrake fork:   $HANDBRAKE_TAG"
 echo "libdvdcss:        $LIBDVDCSS_VERSION"
 echo "Release tag:      $RELEASE_TAG"
 
-HANDBRAKE_UPSTREAM_TAG=""
-for candidate_tag in "$HANDBRAKE_VERSION" "v$HANDBRAKE_VERSION" "v_${HANDBRAKE_VERSION//./_}"; do
-    if git ls-remote --exit-code --tags "$HANDBRAKE_UPSTREAM_REPOSITORY_URL" \
-        "refs/tags/${candidate_tag}" "refs/tags/${candidate_tag}^{}" >/dev/null 2>&1; then
-        HANDBRAKE_UPSTREAM_TAG="$candidate_tag"
-        break
-    fi
-done
-if [[ -z "$HANDBRAKE_UPSTREAM_TAG" ]]; then
-    echo "ERROR: Upstream HandBrake tag was not found for version: $HANDBRAKE_VERSION" >&2
-    echo "Repository: $HANDBRAKE_UPSTREAM_REPOSITORY_URL" >&2
-    exit 1
-fi
-echo "HandBrake upstream tag: $HANDBRAKE_UPSTREAM_TAG"
-
-HANDBRAKE_SWIFTRIP_COMMIT="$(resolve_tag_commit "$HANDBRAKE_SWIFTRIP_REPOSITORY_URL" "$HANDBRAKE_SWIFTRIP_TAG")"
-if [[ -z "$HANDBRAKE_SWIFTRIP_COMMIT" ]]; then
-    echo "ERROR: SwiftRip-HandBrake fork tag was not found: $HANDBRAKE_SWIFTRIP_TAG" >&2
-    echo "Create and push that fork tag before preparing SwiftRip-Tools packages." >&2
-    exit 1
-fi
-
-require_supplied_commit HandBrake "${SWIFTRIP_HANDBRAKE_SWIFTRIP_COMMIT:-}" "$HANDBRAKE_SWIFTRIP_COMMIT"
-echo "HandBrake fork commit: $HANDBRAKE_SWIFTRIP_COMMIT"
-
-LIBDVDCSS_SWIFTRIP_COMMIT="$(resolve_tag_commit "$LIBDVDCSS_SWIFTRIP_REPOSITORY_URL" "$LIBDVDCSS_SWIFTRIP_TAG")"
-if [[ -z "$LIBDVDCSS_SWIFTRIP_COMMIT" ]]; then
-    echo "ERROR: SwiftRip-libdvdcss source tag was not found: $LIBDVDCSS_SWIFTRIP_TAG" >&2
-    echo "Create and push that source tag before preparing SwiftRip-Tools packages." >&2
-    exit 1
-fi
-
-require_supplied_commit libdvdcss "${SWIFTRIP_LIBDVDCSS_SWIFTRIP_COMMIT:-}" "$LIBDVDCSS_SWIFTRIP_COMMIT"
-echo "libdvdcss fork commit: $LIBDVDCSS_SWIFTRIP_COMMIT"
+HANDBRAKE_COMMIT="$(require_source_commit HandBrake "$HANDBRAKE_SOURCE_URL" "$HANDBRAKE_TAG" "$HANDBRAKE_COMMIT")"
+echo "HandBrake commit: $HANDBRAKE_COMMIT"
+LIBDVDCSS_COMMIT="$(require_source_commit libdvdcss "$LIBDVDCSS_SOURCE_URL" "$LIBDVDCSS_TAG" "$LIBDVDCSS_COMMIT")"
+echo "libdvdcss commit: $LIBDVDCSS_COMMIT"
 
 # Something may have made the folder during the lookups. mkdir without -p then fails,
 # so only a folder this run made is ever used.
@@ -242,7 +166,15 @@ if ! mkdir "$OUTPUT_DIR"; then
     exit 1
 fi
 mkdir "$OUTPUT_DIR/Manifest" "$OUTPUT_DIR/Packages" "$OUTPUT_DIR/ReleaseNotes"
-write_sources "$OUTPUT_DIR/sources.json"
+
+# The commit whose scripts make this package. Uncommitted changes add "-dirty", which
+# publish-swiftrip-tools.zsh refuses.
+changes="$(uncommitted_changes "$ROOT_DIR")"
+print -r -- "$(git -C "$ROOT_DIR" rev-parse HEAD)${changes:+-dirty}" > "$OUTPUT_DIR/tools-revision.txt"
+
+# The build and the package both take their sources from here.
+export SWIFTRIP_TOOLS_SOURCES="$OUTPUT_DIR/Manifest/sources.json"
+write_sources "$SWIFTRIP_TOOLS_SOURCES"
 
 typeset -A package_sha_by_arch
 typeset -A package_name_by_arch
@@ -259,20 +191,10 @@ for arch in arm64; do
     echo ""
     echo "Preparing $arch package..."
 
-    SWIFTRIP_HANDBRAKE_VERSION="$HANDBRAKE_VERSION" \
-    SWIFTRIP_HANDBRAKE_REPOSITORY_URL="$HANDBRAKE_SWIFTRIP_REPOSITORY_URL" \
-    SWIFTRIP_HANDBRAKE_SWIFTRIP_TAG="$HANDBRAKE_SWIFTRIP_TAG" \
-    SWIFTRIP_HANDBRAKE_SWIFTRIP_COMMIT="$HANDBRAKE_SWIFTRIP_COMMIT" \
-    SWIFTRIP_LIBDVDCSS_VERSION="$LIBDVDCSS_VERSION" \
-    SWIFTRIP_LIBDVDCSS_REPOSITORY_URL="$LIBDVDCSS_SWIFTRIP_REPOSITORY_URL" \
-    SWIFTRIP_LIBDVDCSS_SWIFTRIP_TAG="$LIBDVDCSS_SWIFTRIP_TAG" \
-    SWIFTRIP_LIBDVDCSS_SWIFTRIP_COMMIT="$LIBDVDCSS_SWIFTRIP_COMMIT" \
     SWIFTRIP_TOOLS_ARCH="$arch" \
         "$SCRIPT_DIR/build-swiftrip-tools.zsh"
 
-    SWIFTRIP_HANDBRAKE_VERSION="$HANDBRAKE_VERSION" \
-    SWIFTRIP_LIBDVDCSS_VERSION="$LIBDVDCSS_VERSION" \
-        "$SCRIPT_DIR/package-swiftrip-tools.zsh" --arch "$arch"
+    "$SCRIPT_DIR/package-swiftrip-tools.zsh" --arch "$arch"
 
     cp "$ROOT_DIR/Build/handbrake/LIBRARY_LICENSES.md" "$OUTPUT_DIR/LIBRARY_LICENSES.md"
 
@@ -318,10 +240,10 @@ Prepared SwiftRip-Tools package set for SwiftRip.app.
 ## Provenance
 
 - Upstream HandBrake: ${HANDBRAKE_VERSION}
-- SwiftRip-HandBrake fork tag: \`${HANDBRAKE_SWIFTRIP_TAG}\`
-- SwiftRip-HandBrake pinned commit: \`${HANDBRAKE_SWIFTRIP_COMMIT}\`
-- SwiftRip libdvdcss source tag: \`${LIBDVDCSS_SWIFTRIP_TAG}\`
-- SwiftRip libdvdcss pinned commit: \`${LIBDVDCSS_SWIFTRIP_COMMIT}\`
+- SwiftRip-HandBrake fork tag: \`${HANDBRAKE_TAG}\`
+- SwiftRip-HandBrake pinned commit: \`${HANDBRAKE_COMMIT}\`
+- SwiftRip libdvdcss source tag: \`${LIBDVDCSS_TAG}\`
+- SwiftRip libdvdcss pinned commit: \`${LIBDVDCSS_COMMIT}\`
 
 The generated manifests pin the candidate release asset URLs and SHA-256 checksums. The assets are published after the build and verification steps succeed.
 EOF
@@ -335,11 +257,11 @@ cat > "$summary_path" <<EOF
 ## Requested Update
 
 - HandBrake: ${HANDBRAKE_VERSION}
-- HandBrake fork tag: \`${HANDBRAKE_SWIFTRIP_TAG}\`
-- HandBrake fork commit: \`${HANDBRAKE_SWIFTRIP_COMMIT}\`
+- HandBrake fork tag: \`${HANDBRAKE_TAG}\`
+- HandBrake fork commit: \`${HANDBRAKE_COMMIT}\`
 - libdvdcss: ${LIBDVDCSS_VERSION}
-- libdvdcss source tag: \`${LIBDVDCSS_SWIFTRIP_TAG}\`
-- libdvdcss source commit: \`${LIBDVDCSS_SWIFTRIP_COMMIT}\`
+- libdvdcss source tag: \`${LIBDVDCSS_TAG}\`
+- libdvdcss source commit: \`${LIBDVDCSS_COMMIT}\`
 - Candidate release tag: \`${RELEASE_TAG}\`
 
 ## Packages
@@ -351,7 +273,8 @@ cat > "$summary_path" <<EOF
 ## Generated Files
 
 - \`Manifest/swiftrip-tools.json\`
-- \`sources.json\`
+- \`Manifest/sources.json\`
+- \`tools-revision.txt\`
 - \`ReleaseNotes/${PACKAGE_VERSION}.md\`
 - \`LIBRARY_LICENSES.md\`
 - \`manifest.diff\`
@@ -359,8 +282,8 @@ cat > "$summary_path" <<EOF
 
 ## Release Flow
 
-\`Scripts/publish-swiftrip-tools.zsh\` commits the generated manifest and source
-pins, publishes the package release tagged at that commit, and pushes it to
+\`Scripts/publish-swiftrip-tools.zsh\` commits both generated manifests,
+publishes the package release tagged at that commit, and pushes it to
 SwiftRip-Tools. The automatic update runs it, then sends that revision to
 SwiftRip for its next release tag.
 EOF

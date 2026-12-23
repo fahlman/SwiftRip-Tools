@@ -54,7 +54,6 @@ jobs:
       - name: Build, publish, and dispatch update
         env:
           SWIFTRIP_AUTOMATION_TOKEN: ${{ secrets.SWIFTRIP_AUTOMATION_TOKEN }}
-          SWIFTRIP_TOOLS_REPOSITORY: ${{ github.repository }}
           SWIFTRIP_TOOLS_BRANCH: main
           SWIFTRIP_APP_REPOSITORY: fahlman/SwiftRip
         run: |

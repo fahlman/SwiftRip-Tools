@@ -9,35 +9,9 @@ BUILD_DIR="$TOOLS_DIR/Build/libdvdcss"
 TOOLS_ARCH="${SWIFTRIP_TOOLS_ARCH:-arm64}"
 ARTIFACTS_DIR="$TOOLS_DIR/Artifacts/macos-$TOOLS_ARCH"
 
-LIBDVDCSS_VERSION="1.6.0"
-LIBDVDCSS_REPOSITORY_URL="https://github.com/fahlman/SwiftRip-libdvdcss.git"
-LIBDVDCSS_SWIFTRIP_TAG="swiftrip-libdvdcss-${LIBDVDCSS_VERSION}"
-LIBDVDCSS_SWIFTRIP_COMMIT="9de0528e142d6dd31c4d198130d4a48ff3397d2b"
-
-PINNED_LIBDVDCSS_VERSION="$LIBDVDCSS_VERSION"
-PINNED_LIBDVDCSS_REPOSITORY_URL="$LIBDVDCSS_REPOSITORY_URL"
-PINNED_LIBDVDCSS_SWIFTRIP_TAG="$LIBDVDCSS_SWIFTRIP_TAG"
-PINNED_LIBDVDCSS_COMMIT="$LIBDVDCSS_SWIFTRIP_COMMIT"
-
-if [[ -n "${SWIFTRIP_LIBDVDCSS_VERSION:-}" ]]; then
-    LIBDVDCSS_VERSION="$SWIFTRIP_LIBDVDCSS_VERSION"
-    LIBDVDCSS_SWIFTRIP_TAG="swiftrip-libdvdcss-${LIBDVDCSS_VERSION}"
-fi
-if [[ -n "${SWIFTRIP_LIBDVDCSS_REPOSITORY_URL:-}" ]]; then
-    LIBDVDCSS_REPOSITORY_URL="$SWIFTRIP_LIBDVDCSS_REPOSITORY_URL"
-fi
-if [[ -n "${SWIFTRIP_LIBDVDCSS_SWIFTRIP_TAG:-}" ]]; then
-    LIBDVDCSS_SWIFTRIP_TAG="$SWIFTRIP_LIBDVDCSS_SWIFTRIP_TAG"
-fi
-if [[ -n "${SWIFTRIP_LIBDVDCSS_SWIFTRIP_COMMIT:-}" ]]; then
-    LIBDVDCSS_SWIFTRIP_COMMIT="$SWIFTRIP_LIBDVDCSS_SWIFTRIP_COMMIT"
-elif [[ "$LIBDVDCSS_VERSION" != "$PINNED_LIBDVDCSS_VERSION" ||
-        "$LIBDVDCSS_REPOSITORY_URL" != "$PINNED_LIBDVDCSS_REPOSITORY_URL" ||
-        "$LIBDVDCSS_SWIFTRIP_TAG" != "$PINNED_LIBDVDCSS_SWIFTRIP_TAG" ]]; then
-    echo "ERROR: libdvdcss override builds must provide SWIFTRIP_LIBDVDCSS_SWIFTRIP_COMMIT." >&2
-    echo "This keeps non-pinned preparation builds tied to an explicit source revision." >&2
-    exit 1
-fi
+# shellcheck source=/dev/null
+source "$COMMON_SCRIPT"
+read_sources "$SOURCES_FILE"
 
 LIBDVDCSS_SOURCE_DIR="$BUILD_DIR/source"
 
@@ -46,16 +20,13 @@ ARCH_PREFIX="$BUILD_DIR/$TOOLS_ARCH-prefix"
 MESON_CMD="${MESON_CMD:-}"
 NINJA_CMD="${NINJA_CMD:-}"
 
-# shellcheck source=/dev/null
-source "$COMMON_SCRIPT"
-
 echo "SwiftRip-Tools: build libdvdcss"
 echo "Root:      $ROOT_DIR"
 echo "Source:    $LIBDVDCSS_SOURCE_DIR"
 echo "Build:     $BUILD_DIR"
 echo "Artifacts: $ARTIFACTS_DIR"
 echo "Version:   $LIBDVDCSS_VERSION"
-echo "Source tag: $LIBDVDCSS_SWIFTRIP_TAG"
+echo "Source tag: $LIBDVDCSS_TAG"
 echo "Arch:      $TOOLS_ARCH"
 
 assert_supported_tools_arch "$TOOLS_ARCH" "libdvdcss"
@@ -65,8 +36,8 @@ mkdir -p "$BUILD_DIR"
 mkdir -p "$ARTIFACTS_DIR"
 
 trap remove_own_source EXIT ZERR
-prepare_pinned_source libdvdcss "$LIBDVDCSS_SOURCE_DIR" "$LIBDVDCSS_REPOSITORY_URL" \
-    "$LIBDVDCSS_SWIFTRIP_TAG" "$LIBDVDCSS_SWIFTRIP_COMMIT"
+prepare_pinned_source libdvdcss "$LIBDVDCSS_SOURCE_DIR" "$LIBDVDCSS_SOURCE_URL" \
+    "$LIBDVDCSS_TAG" "$LIBDVDCSS_COMMIT"
 
 if [[ -z "$MESON_CMD" ]]; then
     if command -v meson >/dev/null 2>&1; then

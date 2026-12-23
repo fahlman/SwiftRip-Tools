@@ -58,7 +58,7 @@ func makePackage(builtAt date: Date, permissions: Int) throws -> Data {
 }
 
 defer { try? FileManager.default.removeItem(at: root) }
-for folder in [artifacts, tools, root.appending(path: "Scripts/lib")] {
+for folder in [artifacts, tools, root.appending(path: "Scripts/lib"), root.appending(path: "Manifest")] {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 }
 for script in ["package-swiftrip-tools.zsh", "lib/common.zsh"] {
@@ -66,13 +66,15 @@ for script in ["package-swiftrip-tools.zsh", "lib/common.zsh"] {
 }
 for (path, script) in [
     ("Scripts/verify-swiftrip-tools.zsh", "#!/bin/zsh\n"), ("tools/gzip", "#!/bin/zsh\nexit 1\n"),
-    // The package is named for the versions these two pin.
-    ("Scripts/build-handbrakecli.zsh", "HANDBRAKE_VERSION=\"9.8.7\"\n"), ("Scripts/build-libdvdcss.zsh", "LIBDVDCSS_VERSION=\"6.5.4\"\n"),
 ] {
     let file = root.appending(path: path)
     try Data(script.utf8).write(to: file)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
 }
+// The package is named for the versions pinned here.
+let commit = String(repeating: "1", count: 40)
+try Data(#"{"handbrake":{"version":"9.8.7","commit":"\#(commit)"},"libdvdcss":{"version":"6.5.4","commit":"\#(commit)"}}"#.utf8)
+    .write(to: root.appending(path: "Manifest/sources.json"))
 
 let first = try makePackage(builtAt: Date(timeIntervalSince1970: 1_600_000_000.5), permissions: 0o755)
 let second = try makePackage(builtAt: Date(timeIntervalSince1970: 1_700_000_000), permissions: 0o700)

@@ -130,9 +130,10 @@ command here asks for every check on every commit.
   native rebuild cannot validate a changed download.
 - **Patch-helper changes:** check the helper on a disposable patch fixture. Source
   sync applies it, and both build routes consume an already patched fork.
-- **Source pins:** Prepare passes resolved tag commits as overrides, so a wrong
-  default commit in a build script can still pass it. Check the pins in the
-  scripts and manifests themselves.
+- **Source pins:** `Manifest/sources.json` is the only place to write them. For a
+  version pinned there, Prepare stops unless its tag names the pinned commit, and
+  the fast check compares the versions with the package manifest and the HandBrake
+  commit with the generated library list.
 - **Reusing a result** needs the same commit, the same source pins, settings and
   dependencies, and the result must be a pass. An inconclusive or partial
   attempt does not count as one, and a later stage (a release, say) can need
@@ -147,12 +148,12 @@ command here asks for every check on every commit.
 
 ## Modules
 
-- `Scripts/` owns the build and packaging workflow; `Manifest/` owns package
-  URLs and checksums. `Source/`, `Build/`, `Artifacts/`, `Packages/`, and
-  `PreparedToolUpdate/` contain source workspaces or generated outputs; do not
-  treat generated binaries as source changes. A build checks out its source in
-  `Build/` and removes it when it ends. It stops if a copy is already there, which
-  may hold someone's changes.
+- `Scripts/` owns the build and packaging workflow; `Manifest/` owns the package
+  URL and checksum, and the source pins. `Build/`, `Artifacts/`, `Packages/`, and
+  `PreparedToolUpdate/` contain generated outputs, including the sources each build
+  checks out; do not treat them as source changes. A build removes its source when
+  it ends, and stops if a copy is already there, which may hold someone's changes.
+  `Source/` can hold copies from before #47, which nothing uses.
 - `Scripts/lib/common.zsh` holds what the other scripts share. Scripts may use
   it and call one another; it depends on none of them.
 - Packages used: none. The upstream sources are the pinned tags of the
@@ -165,7 +166,7 @@ This records locations and does not grant authority to install anything:
 
 - Xcode, its command-line tools and the Metal toolchain: Xcode is
   `/Applications/Xcode.app` (`xcode-select -p`). `clang`, `gcc`, `git`,
-  `install_name_tool`, `lipo`, `make`, `otool`, `python3`, `strings`, `swift`,
+  `install_name_tool`, `lipo`, `make`, `otool`, `python3`, `swift`,
   `vtool` and `xcodebuild` are `/usr/bin` shims into it. Recover with Apple's
   Xcode release that matches the recorded build;
   `xcodebuild -downloadComponent MetalToolchain` fetches the Metal toolchain, as
@@ -221,11 +222,11 @@ This records locations and does not grant authority to install anything:
 ## Project rules
 
 - Preserve exact upstream/fork revision checks and the app-relative libdvdcss
-  loader patch. Verify the pins in the current scripts and manifests rather than
-  treating a README version as proof of the revision being built.
-- `LIBRARY_LICENSES.md` is generated. For a library that a new HandBrake adds, or a
-  license file that moved, read the license, then record it in
-  `Scripts/write-library-licenses.swift`.
+  loader patch. The pins are in `Manifest/sources.json`; documents point to it and
+  don't repeat them.
+- `LIBRARY_LICENSES.md` is generated, and is the one document that repeats a pin.
+  For a library that a new HandBrake adds, or a license file that moved, read the
+  license, then record it in `Scripts/write-library-licenses.swift`.
 - Keep packages checksum-pinned. Updates must keep the consumer manifest,
   published assets, notices, and source offer consistent.
 - Follow `SECURITY.md` for private vulnerability reporting. Preserve the exact

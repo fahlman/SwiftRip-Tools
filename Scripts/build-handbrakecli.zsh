@@ -9,35 +9,9 @@ BUILD_DIR="$TOOLS_DIR/Build/handbrake"
 TOOLS_ARCH="${SWIFTRIP_TOOLS_ARCH:-arm64}"
 ARTIFACTS_DIR="$TOOLS_DIR/Artifacts/macos-$TOOLS_ARCH"
 
-HANDBRAKE_VERSION="1.11.2"
-HANDBRAKE_REPOSITORY_URL="https://github.com/fahlman/SwiftRip-HandBrake.git"
-HANDBRAKE_SWIFTRIP_TAG="swiftrip-handbrake-${HANDBRAKE_VERSION}"
-HANDBRAKE_SWIFTRIP_COMMIT="e1ac9de2cf1aa24c2b8a651b13735c21335a1229"
-
-PINNED_HANDBRAKE_VERSION="$HANDBRAKE_VERSION"
-PINNED_HANDBRAKE_REPOSITORY_URL="$HANDBRAKE_REPOSITORY_URL"
-PINNED_HANDBRAKE_SWIFTRIP_TAG="$HANDBRAKE_SWIFTRIP_TAG"
-PINNED_HANDBRAKE_SWIFTRIP_COMMIT="$HANDBRAKE_SWIFTRIP_COMMIT"
-
-if [[ -n "${SWIFTRIP_HANDBRAKE_VERSION:-}" ]]; then
-    HANDBRAKE_VERSION="$SWIFTRIP_HANDBRAKE_VERSION"
-    HANDBRAKE_SWIFTRIP_TAG="swiftrip-handbrake-${HANDBRAKE_VERSION}"
-fi
-if [[ -n "${SWIFTRIP_HANDBRAKE_REPOSITORY_URL:-}" ]]; then
-    HANDBRAKE_REPOSITORY_URL="$SWIFTRIP_HANDBRAKE_REPOSITORY_URL"
-fi
-if [[ -n "${SWIFTRIP_HANDBRAKE_SWIFTRIP_TAG:-}" ]]; then
-    HANDBRAKE_SWIFTRIP_TAG="$SWIFTRIP_HANDBRAKE_SWIFTRIP_TAG"
-fi
-if [[ -n "${SWIFTRIP_HANDBRAKE_SWIFTRIP_COMMIT:-}" ]]; then
-    HANDBRAKE_SWIFTRIP_COMMIT="$SWIFTRIP_HANDBRAKE_SWIFTRIP_COMMIT"
-elif [[ "$HANDBRAKE_VERSION" != "$PINNED_HANDBRAKE_VERSION" ||
-        "$HANDBRAKE_REPOSITORY_URL" != "$PINNED_HANDBRAKE_REPOSITORY_URL" ||
-        "$HANDBRAKE_SWIFTRIP_TAG" != "$PINNED_HANDBRAKE_SWIFTRIP_TAG" ]]; then
-    echo "ERROR: HandBrake override builds must provide SWIFTRIP_HANDBRAKE_SWIFTRIP_COMMIT." >&2
-    echo "This keeps non-pinned preparation builds tied to an explicit fork revision." >&2
-    exit 1
-fi
+# shellcheck source=/dev/null
+source "$COMMON_SCRIPT"
+read_sources "$SOURCES_FILE"
 
 HANDBRAKE_SOURCE_DIR="$BUILD_DIR/source"
 LIBDVDREAD_PATCH="$HANDBRAKE_SOURCE_DIR/contrib/libdvdread/A03-macOS-hardened-runtime-dlopen.patch"
@@ -45,16 +19,13 @@ LIBDVDREAD_PATCH="$HANDBRAKE_SOURCE_DIR/contrib/libdvdread/A03-macOS-hardened-ru
 ARCH_BUILD_DIR="$BUILD_DIR/$TOOLS_ARCH"
 ARCH_PREFIX_DIR="$BUILD_DIR/$TOOLS_ARCH-prefix"
 
-# shellcheck source=/dev/null
-source "$COMMON_SCRIPT"
-
 echo "SwiftRip-Tools: build HandBrakeCLI"
 echo "Root:      $ROOT_DIR"
 echo "Source:    $HANDBRAKE_SOURCE_DIR"
 echo "Build:     $BUILD_DIR"
 echo "Artifacts: $ARTIFACTS_DIR"
 echo "Version:   $HANDBRAKE_VERSION"
-echo "Fork tag:  $HANDBRAKE_SWIFTRIP_TAG"
+echo "Fork tag:  $HANDBRAKE_TAG"
 echo "Arch:      $TOOLS_ARCH"
 
 assert_supported_tools_arch "$TOOLS_ARCH" "HandBrakeCLI"
@@ -64,8 +35,8 @@ mkdir -p "$BUILD_DIR"
 mkdir -p "$ARTIFACTS_DIR"
 
 trap remove_own_source EXIT ZERR
-prepare_pinned_source HandBrake "$HANDBRAKE_SOURCE_DIR" "$HANDBRAKE_REPOSITORY_URL" \
-    "$HANDBRAKE_SWIFTRIP_TAG" "$HANDBRAKE_SWIFTRIP_COMMIT"
+prepare_pinned_source HandBrake "$HANDBRAKE_SOURCE_DIR" "$HANDBRAKE_SOURCE_URL" \
+    "$HANDBRAKE_TAG" "$HANDBRAKE_COMMIT"
 
 echo "Verifying SwiftRip HandBrake fork patch..."
 require_file "$LIBDVDREAD_PATCH" "SwiftRip HandBrake fork libdvdread patch"
@@ -147,7 +118,7 @@ echo "Listing the libraries built into it..."
 LIBRARY_LICENSES="$BUILD_DIR/LIBRARY_LICENSES.md"
 swift -swift-version 6 "$SCRIPT_DIR/write-library-licenses.swift" \
     "$HANDBRAKE_SOURCE_DIR" "$HANDBRAKE_VERSION" "$LIBRARY_LICENSES"
-if [[ "$HANDBRAKE_SWIFTRIP_COMMIT" == "$PINNED_HANDBRAKE_SWIFTRIP_COMMIT" ]] \
+if [[ "$HANDBRAKE_COMMIT" == "$(json_value "$PINNED_SOURCES_FILE" handbrake.commit)" ]] \
     && ! cmp -s "$ROOT_DIR/LIBRARY_LICENSES.md" "$LIBRARY_LICENSES"; then
     echo "ERROR: LIBRARY_LICENSES.md doesn't match the libraries in this build." >&2
     echo "Compare it with: $LIBRARY_LICENSES" >&2

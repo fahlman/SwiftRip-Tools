@@ -8,8 +8,8 @@ SwiftRip-Tools builds, packages, or verifies third-party software components. Th
 - Project: HandBrake
 - Website: https://handbrake.fr/
 - Source: https://github.com/HandBrake/HandBrake
-- SwiftRip fork source: https://github.com/fahlman/SwiftRip-HandBrake/tree/swiftrip-handbrake-1.11.2
-- Current SwiftRip-Tools target version: 1.11.2
+- SwiftRip fork source: https://github.com/fahlman/SwiftRip-HandBrake
+- Version and exact commit: `Manifest/sources.json`
 - License: GNU General Public License version 2
 - Use in SwiftRip-Tools: built as the command-line ripping/transcoding engine consumed by SwiftRip.app.
 
@@ -25,8 +25,8 @@ HandBrake builds other free libraries into HandBrakeCLI, such as FFmpeg and x264
 - Project: VideoLAN libdvdcss
 - Website: https://www.videolan.org/developers/libdvdcss.html
 - Source: https://code.videolan.org/videolan/libdvdcss
-- SwiftRip source pin: https://github.com/fahlman/SwiftRip-libdvdcss/tree/swiftrip-libdvdcss-1.6.0
-- Current SwiftRip-Tools target version: 1.6.0
+- SwiftRip source: https://github.com/fahlman/SwiftRip-libdvdcss
+- Version and exact commit: `Manifest/sources.json`
 - License: GNU General Public License
 - Use in SwiftRip-Tools: built as an app-local dynamic library so SwiftRip.app does not rely on Homebrew, MacPorts, `/usr/local/lib`, `/opt/local/lib`, or other user-installed runtime libraries.
 
