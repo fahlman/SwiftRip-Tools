@@ -31,7 +31,7 @@ extension Context {
             throw ScriptError("The manifest names package \(manifest.version), but the source pins are \(pinned).")
         }
         say("Checking the library list...")
-        try requireLibraryList(libraryListFile, for: sources.handbrake.commit)
+        try requireLibraryList(libraryListFile, for: sources.handbrake)
         say("SwiftRip-Tools repository validation passed.")
     }
 }

@@ -54,15 +54,29 @@ private struct BuiltLibrary {
     var texts: [(file: String, text: String)]
 }
 
-/// Says which HandBrake a list is for.
-private func subject(_ commit: String) -> String { "SwiftRip-HandBrake commit `\(commit)`" }
+/// How the list for this HandBrake starts.
+private func introduction(for handbrake: PinnedSource) -> String {
+    """
+    # Libraries in HandBrakeCLI
 
-/// Stops unless the list in `file` is for this HandBrake commit.
-func requireLibraryList(_ file: URL, for commit: String) throws {
+    HandBrakeCLI \(handbrake.version) contains these free libraries. HandBrake builds them in, and each keeps its own license. HandBrakeCLI as a whole is under the GNU General Public License version 2, as [Third-Party Notices](THIRD_PARTY_NOTICES.md) says.
+
+    This list was made from the archives that a build of SwiftRip-HandBrake commit `\(handbrake.commit)` downloaded. HandBrake changes some of the libraries with the patches in that commit's [contrib folder](https://github.com/fahlman/SwiftRip-HandBrake/tree/\(handbrake.commit)/contrib).
+
+    Each build of HandBrakeCLI writes this file. Don't edit it by hand.
+
+    | Library | Version | License |
+    | --- | --- | --- |
+
+    """
+}
+
+/// Stops unless the list in `file` is for this HandBrake.
+func requireLibraryList(_ file: URL, for handbrake: PinnedSource) throws {
     try requireFile(file, "library list")
-    guard try String(contentsOf: file, encoding: .utf8).contains(subject(commit)) else {
+    guard try String(contentsOf: file, encoding: .utf8).hasPrefix(introduction(for: handbrake)) else {
         throw ScriptError("""
-            This list doesn't name the libraries of HandBrake commit \(commit): \(file.path)
+            This is not a list of the libraries in HandBrake \(handbrake.version) at \(handbrake.commit): \(file.path)
             A build of that commit writes the right one to Build/handbrake/LIBRARY_LICENSES.md.
             """)
     }
@@ -143,19 +157,7 @@ extension Context {
     }
 
     private func page(listing libraries: [BuiltLibrary], in handbrake: PinnedSource) -> String {
-        var page = """
-            # Libraries in HandBrakeCLI
-
-            HandBrakeCLI \(handbrake.version) contains these free libraries. HandBrake builds them in, and each keeps its own license. HandBrakeCLI as a whole is under the GNU General Public License version 2, as [Third-Party Notices](THIRD_PARTY_NOTICES.md) says.
-
-            This list was made from the archives that a build of \(subject(handbrake.commit)) downloaded. HandBrake changes some of the libraries with the patches in that commit's [contrib folder](https://github.com/fahlman/SwiftRip-HandBrake/tree/\(handbrake.commit)/contrib).
-
-            Each build of HandBrakeCLI writes this file. Don't edit it by hand.
-
-            | Library | Version | License |
-            | --- | --- | --- |
-
-            """
+        var page = introduction(for: handbrake)
         for library in libraries { page += "| \(library.license.library) | \(library.version) | \(library.license.name) |\n" }
 
         // Several libraries carry the same GNU license, letter for letter.
