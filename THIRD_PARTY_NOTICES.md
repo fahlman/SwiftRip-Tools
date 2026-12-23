@@ -15,6 +15,10 @@ SwiftRip-Tools builds, packages, or verifies third-party software components. Th
 
 HandBrakeCLI is not authored by the SwiftRip project. HandBrake and HandBrakeCLI remain under the copyright and license notices of the HandBrake project and its contributors.
 
+### Libraries in HandBrakeCLI
+
+HandBrake builds other free libraries into HandBrakeCLI, such as FFmpeg and x264. [Libraries in HandBrakeCLI](LIBRARY_LICENSES.md) lists each one with its version, license, license text and exact source.
+
 ## libdvdcss
 
 - Component: libdvdcss

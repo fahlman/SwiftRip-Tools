@@ -281,6 +281,7 @@ env -u GH_TOKEN -u GITHUB_TOKEN -u SWIFTRIP_AUTOMATION_TOKEN \
 
 echo "Updating SwiftRip-Tools manifests and provenance..."
 /bin/cp "$OUTPUT_DIR/Manifest/swiftrip-tools.json" "$ROOT_DIR/Manifest/swiftrip-tools.json"
+/bin/cp "$OUTPUT_DIR/LIBRARY_LICENSES.md" "$ROOT_DIR/LIBRARY_LICENSES.md"
 
 update_assignment "$HANDBRAKE_SCRIPT" "HANDBRAKE_VERSION" "$HANDBRAKE_VERSION"
 update_assignment "$HANDBRAKE_SCRIPT" "HANDBRAKE_SWIFTRIP_TAG" "$handbrake_tag"
@@ -319,7 +320,8 @@ git -C "$ROOT_DIR" add \
     Scripts/build-libdvdcss.zsh \
     README.md \
     SOURCE_OFFER.md \
-    THIRD_PARTY_NOTICES.md
+    THIRD_PARTY_NOTICES.md \
+    LIBRARY_LICENSES.md
 
 git -C "$ROOT_DIR" config user.name "SwiftRip upstream automation"
 git -C "$ROOT_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"

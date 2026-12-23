@@ -35,6 +35,9 @@ jobs:
       - name: Test packaging
         run: swift -swift-version 6 Scripts/test-package.swift
 
+      - name: Test library licenses
+        run: swift -swift-version 6 Scripts/test-library-licenses.swift
+
       - name: Fetch Apple Silicon package
         run: Scripts/fetch-swiftrip-tools.zsh --arch arm64
 
