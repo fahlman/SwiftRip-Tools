@@ -10,6 +10,7 @@ struct PreparedUpdate {
     var sources: URL { folder.appending(path: "Manifest/sources.json") }
     var package: URL { folder.appending(path: "Packages/\(release.packageFile)") }
     var releaseNotes: URL { folder.appending(path: "ReleaseNotes/\(release.name).md") }
+    var libraryList: URL { folder.appending(path: "LIBRARY_LICENSES.md") }
     /// The commit whose scripts made the package.
     var toolsRevision: URL { folder.appending(path: "tools-revision.txt") }
 }
@@ -58,6 +59,7 @@ extension Context {
 
         try buildTools(from: sources)
         try FileManager.default.copyItem(at: packageTools(builtFrom: sources), to: update.package)
+        try FileManager.default.copyItem(at: builtLibraryListFile, to: update.libraryList)
         let manifest = try PackageManifest(release, package: update.package)
         try manifest.write(to: update.manifest)
         try write("\(manifest.sha256)  \(manifest.artifactName)\n", to: update.package.appendingPathExtension("sha256"))
@@ -99,7 +101,7 @@ extension Context {
 
         ## Components
 
-        - HandBrakeCLI: \(sources.handbrake.version)
+        - HandBrakeCLI: \(sources.handbrake.version), which contains [other free libraries](https://github.com/\(Settings.repository)/blob/\(manifest.version)/LIBRARY_LICENSES.md)
         - libdvdcss: \(sources.libdvdcss.version)
 
         ## Assets
@@ -115,7 +117,7 @@ extension Context {
         - SwiftRip libdvdcss source tag: `\(Release.sourceTag(.libdvdcss, sources.libdvdcss.version))`
         - SwiftRip libdvdcss pinned commit: `\(sources.libdvdcss.commit)`
 
-        The generated manifests pin the candidate release asset URLs and SHA-256 checksums. The automated workflow publishes these assets after the build and verification steps succeed.
+        The generated manifests pin the candidate release asset URLs and SHA-256 checksums. The assets are published after the build and verification steps succeed.
 
         """
     }
@@ -146,14 +148,15 @@ extension Context {
         - `Manifest/sources.json`
         - `tools-revision.txt`
         - `ReleaseNotes/\(manifest.version).md`
+        - `LIBRARY_LICENSES.md`
         - `manifest.diff`
         - Candidate package tarballs under `Packages/`
 
         ## Release Flow
 
-        `publish` commits both generated manifests, publishes the package release tagged at
-        that commit, and pushes it to SwiftRip-Tools. The automatic update then sends that
-        revision to SwiftRip for its next release tag.
+        `publish` commits both generated manifests and the library list, publishes the package
+        release tagged at that commit, and pushes it to SwiftRip-Tools. The automatic update
+        then sends that revision to SwiftRip for its next release tag.
 
         """
     }

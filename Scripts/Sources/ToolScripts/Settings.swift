@@ -10,6 +10,9 @@ enum Settings {
     static let repository = "fahlman/SwiftRip-Tools"
     static let branch = "main"
     static let handBrakeRepository = "HandBrake/HandBrake"
+    /// The GitHub account that signs HandBrake's release tags. Change it only once HandBrake
+    /// itself says that someone else does.
+    static let handBrakeSigner = "galad87"
     /// The app, which is notified of a new release.
     static let appRepository = "fahlman/SwiftRip"
     /// The app's workflow that reads the notice.

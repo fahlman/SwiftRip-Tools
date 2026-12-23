@@ -26,10 +26,12 @@ extension Context {
             throw ScriptError("The manifest URL must point at \(Settings.repository) release assets: \(manifest.url)")
         }
         // A package from before the macOS 27 minimum has no -macos- part in its version.
-        let pinned = try pinnedSources().release.versions
+        let sources = try pinnedSources(), pinned = sources.release.versions
         guard manifest.version == pinned || manifest.version.hasPrefix("\(pinned)-macos-") else {
             throw ScriptError("The manifest names package \(manifest.version), but the source pins are \(pinned).")
         }
+        say("Checking the library list...")
+        try requireLibraryList(libraryListFile, for: sources.handbrake)
         say("SwiftRip-Tools repository validation passed.")
     }
 }

@@ -12,7 +12,7 @@ SwiftRip.app should consume finished artifacts from this workspace rather than r
 
 ## Current package
 
-Two files record what is current, and nothing else repeats them:
+Two files record what is current. Only `LIBRARY_LICENSES.md`, which a build writes, repeats any of it:
 
 - `Manifest/swiftrip-tools.json` names the published package, its download address, and its SHA-256.
 - `Manifest/sources.json` gives the version of HandBrake and of libdvdcss, and the exact commit each is built from.
@@ -37,6 +37,8 @@ Force a rebuild with:
 ```sh
 swift run --package-path Scripts swiftrip-tools bootstrap --force
 ```
+
+Run one of these commands at a time in a checkout. A command that restores or builds the tools clears what another one is still working on.
 
 ## What a build needs
 
@@ -106,7 +108,7 @@ Package and release names follow `handbrake-<version>-libdvdcss-<version>-macos-
 
 ## Publishing
 
-Every release is published the same way, by hand or by the automatic update. The `prepare` command builds and packages the tools, and writes the package, its manifest, its source pins and its release notes to `PreparedToolUpdate/`. From the same commit, which must be the latest `main`, this publishes the package in that folder with GitHub CLI:
+Every release is published the same way, by hand or by the automatic update. The `prepare` command builds and packages the tools, and writes the package, its manifest, its source pins, its library list and its release notes to `PreparedToolUpdate/`. From the same commit, which must be the latest `main`, this publishes the package in that folder with GitHub CLI:
 
 ```sh
 swift run --package-path Scripts swiftrip-tools publish --handbrake-version <version> --libdvdcss-version <version>
@@ -121,6 +123,7 @@ The automatic update runs these commands as separate jobs, each on its own runne
 - `LICENSE` covers SwiftRip-Tools under GPLv2.
 - `SOURCE_OFFER.md` describes source availability and rebuild steps.
 - `THIRD_PARTY_NOTICES.md` lists the major upstream components and their licenses.
+- `LIBRARY_LICENSES.md` lists the libraries inside HandBrakeCLI, with their license texts.
 
 ## SwiftRip integration
 

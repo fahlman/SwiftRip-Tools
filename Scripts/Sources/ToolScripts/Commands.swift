@@ -23,8 +23,8 @@ private let usage = """
           Compares the pinned versions with the newest upstream releases.
       prepare [--handbrake-version VERSION] [--libdvdcss-version VERSION] [--output-dir PATH]
           Builds and packages an update, by default of the pinned versions, and writes it with
-          its manifest, source pins and release notes to PreparedToolUpdate, which each run
-          replaces. Any other folder given must not exist yet. Publishes nothing.
+          its manifest, source pins, library list and release notes to PreparedToolUpdate,
+          which each run replaces. Any other folder given must not exist yet. Publishes nothing.
       check-release --handbrake-version VERSION --libdvdcss-version VERSION
           Stops unless a release of these versions could be published from this checkout: it
           must be the latest main, with no such release, draft or tag. Changes nothing. Only

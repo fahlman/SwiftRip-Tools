@@ -89,7 +89,9 @@ extension Context {
 
     /// HandBrake signs its release tags, and GitHub checks the signatures. GitHub is asked
     /// about the very tag that was fetched, which also says what release it was signed for.
-    /// libdvdcss has no such check: its server is not GitHub.
+    /// GitHub confirms a signature only for the account that the tagger's address belongs
+    /// to, so that account is who signed. libdvdcss has no such check: its server is not
+    /// GitHub.
     private func requireHandBrakeSignature(on tag: String, in folder: URL) throws {
         let fetched = try capture("git", ["-C", folder.path, "rev-parse", "FETCH_HEAD"])
         let answer = try? request {
@@ -97,6 +99,20 @@ extension Context {
         }
         guard answer == "true \(tag)" else {
             throw ScriptError("GitHub did not confirm HandBrake's signature on its tag \(tag) (\(fetched)). No source tag was made.")
+        }
+        let repository = Settings.handBrakeRepository.split(separator: "/")
+        let signer = try? request {
+            try capture("gh", ["api", "graphql", "-f", "tag=\(fetched)", "-f", """
+                query=query($tag: GitObjectID!) {
+                  repository(owner: "\(repository[0])", name: "\(repository[1])") { object(oid: $tag) { ... on Tag { tagger { user { login } } } } }
+                }
+                """, "--jq", ".data.repository.object.tagger.user.login"])
+        }
+        guard signer == Settings.handBrakeSigner else {
+            throw ScriptError("""
+                The signature on HandBrake's tag \(tag) (\(fetched)) is not confirmed as \(Settings.handBrakeSigner)'s. No source tag was made.
+                GitHub's answer: \(signer ?? "none")
+                """)
         }
     }
 
