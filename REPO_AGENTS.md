@@ -88,10 +88,10 @@ options. A command written wrongly does nothing and exits with 64.
 - `publish` publishes the package in that folder, and builds nothing. It is the only
   code that makes a release: the automatic update runs it too. It writes the pins and
   the release's notes itself. Only the package, and the list of the libraries in it,
-  come from the folder. It stops if the release or its tag exists, unless the folder was
-  prepared from this checkout's commit, which must be the latest `main`, and unless its
-  pins are what the source tags name. See Releases before running it, `sync-sources` or
-  `notify-swiftrip`.
+  come from the folder. It stops if the release or its tag exists. It also stops unless
+  the folder was prepared from this checkout's commit, which must be the latest `main`,
+  and unless its pins are what the source tags name. See Releases before running it,
+  `sync-sources` or `notify-swiftrip`.
 - `swift test --package-path Scripts` tests all of the above, and
   `Scripts/select-xcode.zsh`. The real commands run in throwaway copies of this
   repository, with fakes and local repositories in place of everything remote and
