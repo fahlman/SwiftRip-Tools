@@ -1,7 +1,8 @@
 import Foundation
 
-/// Publishes one release. Nothing else makes a release: the automatic update publishes with
-/// this too. It never replaces, moves or deletes a release, a file in one, or a tag.
+/// Publishes one release, and builds nothing. Nothing else makes a release: the automatic
+/// update publishes with this too. It never replaces, moves or deletes a release, a file in
+/// one, or a tag.
 struct Publisher {
     let context: Context
     let release: Release
@@ -11,7 +12,10 @@ struct Publisher {
 
     init(_ release: Release, in context: Context) {
         self.release = release
-        self.context = context
+        // gh signs in with GH_TOKEN by itself, and Git must be told to. Without one, both use
+        // the sign-ins of the person who runs this.
+        let token = context.environment["GH_TOKEN"] ?? ""
+        self.context = token.isEmpty ? context : context.signedIn(with: token)
     }
 
     private var releases: String { "repos/\(Settings.repository)/releases" }
@@ -23,27 +27,28 @@ struct Publisher {
         try requireUnpublishedRelease()
     }
 
-    /// Commits the update's pins, publishes its package as a release tagged at that commit,
-    /// then pushes the pins. Returns that commit.
-    mutating func publish(_ update: PreparedUpdate) throws -> String {
+    /// Commits the pins for the update's package, publishes it as a release tagged at that
+    /// commit, then pushes the pins. Only the package, and the build's list of the libraries
+    /// in it, come from the prepared folder. The rest of what is written about it is written
+    /// here, from sources that were checked again.
+    mutating func publish(preparedIn folder: URL) throws {
         try context.requireTools(["gh", "git"])
         let start = try requireLatestBranch()
-        try require(update, preparedFrom: start)
+        let update = PreparedUpdate(folder: folder, release: release)
+        let (sources, manifest) = try check(update, preparedFrom: start)
         try requireUnpublishedRelease()
         context.say("SwiftRip-Tools publish")
         context.say("Release: \(release.name)")
         context.say("Package: \(update.package.path)")
 
-        let current = ["Manifest/swiftrip-tools.json": update.manifest, "Manifest/sources.json": update.sources,
-                       "LIBRARY_LICENSES.md": update.libraryList]
-        for (path, prepared) in current { try Data(contentsOf: prepared).write(to: context.root.appending(path: path)) }
+        try sources.write(to: context.sourcesFile)
+        try manifest.write(to: context.manifestFile)
+        try Data(contentsOf: update.libraryList).write(to: context.libraryListFile)
         // The release holds the starting commit and these pins as just written. Nothing else
         // that is in this checkout, or comes into it, can be in the release.
-        let pins = current.keys.sorted()
+        let pins = ["Manifest/swiftrip-tools.json", "Manifest/sources.json", "LIBRARY_LICENSES.md"]
         let pinned = try context.tree(of: start, with: pins)
-        try git("diff", "--check")
         try context.validateRepository()
-        let manifest = try PackageManifest(contentsOf: context.manifestFile)
 
         // The branch takes the new pins only after the release is verified, so it never
         // names a package that cannot be downloaded.
@@ -53,8 +58,9 @@ struct Publisher {
             context.say("SwiftRip-Tools pins are already committed.")
             revision = start
         } else {
-            revision = try context.capture("git", ["commit-tree", pinned, "-p", start,
-                                                   "-m", "Update HandBrake \(release.handbrake) and libdvdcss \(release.libdvdcss)"])
+            revision = try context.capture("git", automationIdentity + [
+                "commit-tree", pinned, "-p", start, "-m", "Update HandBrake \(release.handbrake) and libdvdcss \(release.libdvdcss)",
+            ])
         }
         // This moves the checkout to that commit, and fails if anything else has moved it.
         guard (try? git("update-ref", "HEAD", revision, start)) != nil else {
@@ -64,7 +70,7 @@ struct Publisher {
 
         context.say("Creating a draft of release \(release.name)...")
         guard let created = try? api("--method", "POST", releases, "-f", "tag_name=\(release.name)", "-f", "name=\(release.name)",
-                                     "-F", "body=@\(update.releaseNotes.path)", "-F", "draft=true",
+                                     "-f", "body=\(context.releaseNotes(for: sources, manifest))", "-F", "draft=true",
                                      "--jq", #""\(.id) \(.upload_url)""#).split(separator: " "), created.count == 2 else {
             throw stopped("Could not create the draft release.")
         }
@@ -105,14 +111,15 @@ struct Publisher {
             throw stopped("The release is published, but \(Settings.branch) did not take its pins.")
         }
         context.say("Published \(release.name) at \(revision).")
-        return revision
+        try context.tellWorkflow(["release": release.name])
     }
 
     // MARK: - Checks before anything changes
 
-    /// The prepared folder must agree with itself and with the naming rule, and come from the
-    /// scripts in this checkout, which the release's tag offers as the package's source.
-    private func require(_ update: PreparedUpdate, preparedFrom revision: String) throws {
+    /// The prepared folder must hold this release and agree with itself. It must also come from
+    /// the scripts in this checkout and from the commits its source tags name, which are what
+    /// the release offers as the package's source. Returns what to record about it.
+    private func check(_ update: PreparedUpdate, preparedFrom revision: String) throws -> (ToolSources, PackageManifest) {
         try requireFile(update.toolsRevision, "record of the commit the folder was prepared from")
         let prepared = try String(contentsOf: update.toolsRevision, encoding: .utf8).trimmingCharacters(in: .newlines)
         guard prepared == revision else {
@@ -122,9 +129,15 @@ struct Publisher {
                 Otherwise prepare it again from the latest \(Settings.branch).
                 """)
         }
+        let sources = try ToolSources(contentsOf: update.sources)
+        guard sources.release.name == release.name else {
+            throw ScriptError("The folder holds \(sources.release.name), not \(release.name). Nothing was published.")
+        }
+        for tool in Tool.allCases {
+            _ = try context.taggedSource(tool, WantedSource(version: sources[tool].version, commit: sources[tool].commit))
+        }
         try requireFile(update.package, "prepared package")
-        try requireFile(update.releaseNotes, "prepared release notes")
-        try requireLibraryList(update.libraryList, for: ToolSources(contentsOf: update.sources).handbrake)
+        try requireLibraryList(update.libraryList, for: sources.handbrake)
         let found = try PackageManifest(contentsOf: update.manifest)
         let expected = try PackageManifest(release, package: update.package)
         guard found == expected else {
@@ -134,6 +147,7 @@ struct Publisher {
                 Found:    \(found)
                 """)
         }
+        return (sources, expected)
     }
 
     /// What this checkout holds becomes the release and then the branch, so it must be
@@ -238,12 +252,12 @@ struct Publisher {
             }
         case let records? where records.contains(where: { !$0.isDraft }):
             state = "published"
-            recovery = "confirm the tagged commit pins the published files, check that whatever else is on \(Settings.branch) does not change what was built, merge the tag into it, then notify SwiftRip."
+            recovery = "confirm the tagged commit pins the published files, check that whatever else is on \(Settings.branch) does not change what was built, merge the tag into it, then run notify-swiftrip --release \(release.name)."
         default:
             state = "draft"
             recovery = tag == "none"
                 ? "delete the draft release, then run the update again."
-                : "confirm the tagged commit pins one draft's files, publish that draft by its ID, merge the tag into \(Settings.branch), then notify SwiftRip."
+                : "confirm the tagged commit pins one draft's files, publish that draft by its ID, merge the tag into \(Settings.branch), then run notify-swiftrip --release \(release.name)."
         }
 
         var lines = [reason, "Release \(release.name): \(state). Its tag: \(tag)."]

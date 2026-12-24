@@ -61,7 +61,8 @@ final class Sandbox {
             try commitAll("One", in: source)
             try git("clone", "--quiet", "--bare", source.path, swiftRip(tool).path, in: root)
             for message in ["Two", "Three"] { try git("commit", "--quiet", "--allow-empty", "-m", message, in: source) }
-            try git("tag", tool == .handbrake ? "99.0.0" : "9.9.9", in: source)
+            // As upstream's: HandBrake's is a tag object, which is what can be signed.
+            if tool == .handbrake { try git("tag", "--annotate", "-m", "Release", "99.0.0", in: source) } else { try git("tag", "9.9.9", in: source) }
         }
     }
 
@@ -90,6 +91,11 @@ final class Sandbox {
     /// Runs one command as a person or a workflow would.
     @discardableResult
     func run(_ arguments: String..., in directory: URL? = nil, changing change: (inout Context) -> Void = { _ in }) throws -> Outcome {
+        try run(arguments, in: directory, changing: change)
+    }
+
+    @discardableResult
+    func run(_ arguments: [String], in directory: URL? = nil, changing change: (inout Context) -> Void = { _ in }) throws -> Outcome {
         let log = root.appending(path: "output-\(UUID().uuidString)")
         FileManager.default.createFile(atPath: log.path, contents: nil)
         let output = try FileHandle(forWritingTo: log)
@@ -100,22 +106,29 @@ final class Sandbox {
         return Outcome(status: status, output: String(decoding: try Data(contentsOf: log), as: UTF8.self))
     }
 
-    func updateAutomatically(in directory: URL? = nil) throws -> Outcome {
-        try run("automatic-update", "--handbrake-version", "99.0.0", "--libdvdcss-version", "9.9.9", in: directory) {
-            $0.environment["SWIFTRIP_AUTOMATION_TOKEN"] = "fake"
+    /// Runs one command for the new versions, with the token in the setting that only
+    /// sync-sources reads.
+    @discardableResult
+    func update(_ command: String, in directory: URL? = nil) throws -> Outcome {
+        try run([command, "--handbrake-version", "99.0.0", "--libdvdcss-version", "9.9.9"], in: directory) {
+            $0.environment["SWIFTRIP_AUTOMATION_TOKEN"] = "automation-token"
         }
     }
 
-    /// Makes both source tags, as the automatic update does.
+    /// Makes both source tags.
     func makeSourceTags() throws {
-        let made = try run("sync-sources", "--handbrake-version", "99.0.0", "--libdvdcss-version", "9.9.9") {
-            $0.environment["SWIFTRIP_AUTOMATION_TOKEN"] = "fake"
-        }
+        let made = try update("sync-sources")
         try #require(made.succeeded, "\(made)")
     }
 
-    func prepare(in directory: URL? = nil) throws -> Outcome {
-        try run("prepare", "--handbrake-version", "99.0.0", "--libdvdcss-version", "9.9.9", in: directory)
+    /// Runs an update's commands in one checkout until one fails, as a person would.
+    func updateByHand() throws -> Outcome {
+        var all = Outcome(status: 0, output: "")
+        for command in ["check-release", "sync-sources", "prepare", "publish"] where all.succeeded {
+            let result = try update(command)
+            all = Outcome(status: result.status, output: all.output + result.output)
+        }
+        return all
     }
 
     /// Pins both tools at their SwiftRip tags' commits, or at others, with the list that a
@@ -334,6 +347,10 @@ fi
 /// also commit the pins for somebody else, with an edit of theirs, while they are checked.
 private let fakeGit = """
 #!/bin/zsh
+print -r -- "$*" >> "$FAKE/git-log"
+if [[ "$1" == push || "$*" == *" push "* ]]; then
+    print -r -- "${GIT_CONFIG_KEY_0-} ${GIT_CONFIG_VALUE_0-}" >> "$FAKE/pushes"
+fi
 [[ -f "$FAKE/fail-status" && "$*" == "status --porcelain "* ]] && exit 128
 if [[ -f "$FAKE/late-file" && "$*" == *ls-remote* ]]; then
     file="$(<"$FAKE/late-file")"
@@ -356,7 +373,7 @@ private let fakeGitHub = """
 #!/bin/zsh
 setopt null_glob
 print -r -- "$*" >> "$FAKE/log"
-print -r -- "${GH_TOKEN-}" >> "$FAKE/sign-ins"
+print -r -- "${GH_TOKEN-} ${@[1,4]}" >> "$FAKE/sign-ins"
 on() { [[ -f "$FAKE/$1" ]] }
 origin() { git --git-dir="$FAKE_ORIGIN" "$@" }
 add_release() {
@@ -397,7 +414,20 @@ fi
 url=$1
 shift
 case "$method $url" in
-    "POST repos/fahlman/SwiftRip/dispatches") cat > "$FAKE/dispatch.json" ;;
+    "GET repos/HandBrake/HandBrake/releases/latest")
+        if on latest-handbrake; then cat "$FAKE/latest-handbrake"; else print 99.0.0; fi ;;
+    "GET repos/HandBrake/HandBrake/git/tags/"*)
+        tag="$(git -C "${FAKE:h}/upstream/HandBrake" cat-file tag "${url##*/}")" || exit 1
+        if on unverified; then verified=false; else verified=true; fi
+        print -r -- "$verified $(sed -n 's/^tag //p' <<< "$tag")" ;;
+    "GET graphql")
+        git -C "${FAKE:h}/upstream/HandBrake" cat-file tag "${2#tag=}" > /dev/null || exit 1
+        if on another-signer; then print someone-else; else print \(Settings.handBrakeSigner); fi ;;
+    "GET repos/fahlman/SwiftRip/actions/workflows/consume-tool-update.yml")
+        if on receiver-off; then print disabled_manually; else print active; fi ;;
+    "POST repos/fahlman/SwiftRip/dispatches")
+        on fail-dispatch && exit 1
+        cat > "$FAKE/dispatch.json" ;;
     "POST repos/fahlman/SwiftRip-Tools/releases")
         on fail-create && exit 1
         for argument in "$@"; do
@@ -430,7 +460,7 @@ case "$method $url" in
         for folder in "$FAKE"/releases/*(/); do
             id="${folder:t}"
             if [[ "$(tag_of $id)" == "${url##*/}" && "$(draft_of $id)" == false ]]; then
-                show $id
+                if [[ "$*" == "--jq .draft" ]]; then draft_of $id; else show $id; fi
                 exit 0
             fi
         done

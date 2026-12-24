@@ -59,11 +59,13 @@ extension Context {
     }
 
     /// Settings and libraries from the building Mac must not reach a tool. That includes the
-    /// ones xcrun adds when it starts Swift, which would point both builds at /usr/local.
+    /// ones xcrun adds when it starts Swift, which would point both builds at /usr/local. A
+    /// build also has no use for a sign-in.
     private var withoutLocalSettings: Context {
         setting([
             "CPATH": nil, "LIBRARY_PATH": nil, "LD_LIBRARY_PATH": nil, "DYLD_LIBRARY_PATH": nil, "PKG_CONFIG_PATH": nil,
             "CFLAGS": nil, "CPPFLAGS": nil, "CXXFLAGS": nil, "LDFLAGS": nil, "SDKROOT": nil,
+            "SWIFTRIP_AUTOMATION_TOKEN": nil, "GH_TOKEN": nil, "GITHUB_TOKEN": nil,
         ])
     }
 
