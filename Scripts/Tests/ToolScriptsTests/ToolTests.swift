@@ -175,6 +175,33 @@ struct ToolTests {
         #expect(try text(of: local) == "suspect")
     }
 
+    /// HandBrake is built second, so the new libdvdcss is ready by the time it fails.
+    @Test(arguments: ["fail-handbrake", "wrong-handbrake"])
+    func `a failed build leaves both earlier tools alone`(fault: String) throws {
+        try sandbox.makeSourceTags()
+        try sandbox.pin()
+        let old = Data("old".utf8), libdvdcss = artifacts.appending(path: "libdvdcss.2.dylib")
+        for file in [handBrakeCLI, libdvdcss] { try old.write(to: file) }
+        try sandbox.turnOn(fault)
+        try restore("build", succeeds: false, leaves: old, builds: true)
+        #expect(sandbox.recorded("builds") == "libdvdcss\nHandBrake\n")
+        #expect(try Data(contentsOf: libdvdcss) == old)
+
+        try sandbox.turnOff(fault)
+        let new = try Data(contentsOf: standIns.get().appending(path: "HandBrakeCLI"))
+        try restore("build", succeeds: true, leaves: new, builds: true)
+        #expect(try Data(contentsOf: libdvdcss) != old)
+    }
+
+    @Test func `the next run puts back tools that a killed run set aside`() throws {
+        // It was killed after it moved the earlier tools away, before the new ones took their place.
+        let tools = try Data(contentsOf: handBrakeCLI), replacing = artifacts.deletingLastPathComponent().appending(path: "replacing")
+        try makeFolder(replacing)
+        try FileManager.default.moveItem(at: artifacts, to: replacing.appending(path: "previous"))
+        try place("half", at: replacing.appending(path: "macos-arm64/HandBrakeCLI"))
+        try restore("fetch", succeeds: false, leaves: tools)
+    }
+
     @Test func `forcing a build uses no package`() throws {
         try sandbox.makeSourceTags()
         try sandbox.pin()

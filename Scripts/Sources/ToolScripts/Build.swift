@@ -4,23 +4,30 @@ import Foundation
 let handBrakePatchPath = "contrib/libdvdread/A03-macOS-hardened-runtime-dlopen.patch"
 
 extension Context {
-    /// Builds the tools from these sources into Artifacts. Both are verified once both are
-    /// built; one built alone is not, because the other may be missing or older.
+    /// Builds the tools from these sources, and puts them in Artifacts once both are built
+    /// and verified. One built alone joins the tools that are there and is not verified,
+    /// because the other may be missing or older.
     func buildTools(from sources: ToolSources, only chosen: Tool? = nil) throws {
         say("SwiftRip-Tools build")
-        say("Artifacts: \(artifacts.path)")
         // HandBrake's build downloads its bundled libraries with curl.
         try requireTools(["curl", "file", "git", "install_name_tool", "meson", "ninja", "otool", "tar", "xcrun"])
-        try makeFolder(artifacts)
-        if chosen != .handbrake { try inBuildFolders(of: .libdvdcss, sources.libdvdcss, build: buildLibdvdcss) }
-        if chosen != .libdvdcss {
-            try inBuildFolders(of: .handbrake, sources.handbrake) { folders in
-                try buildHandBrake(in: folders)
-                try listLibraries(of: sources.handbrake, builtIn: folders.source)
+        try replaceTools(verifying: chosen == nil) { tools in
+            if chosen != nil, isPresent(artifacts) {
+                try FileManager.default.copyItem(at: artifacts, to: tools)
+            } else {
+                try makeFolder(tools)
+            }
+            if chosen != .handbrake {
+                try inBuildFolders(of: .libdvdcss, sources.libdvdcss) { try install(buildLibdvdcss(in: $0), as: .libdvdcss, in: tools) }
+            }
+            if chosen != .libdvdcss {
+                try inBuildFolders(of: .handbrake, sources.handbrake) { folders in
+                    try install(buildHandBrake(in: folders), as: .handbrake, in: tools)
+                    try listLibraries(of: sources.handbrake, builtIn: folders.source)
+                }
             }
         }
-        if chosen == nil { try verifyTools(in: artifacts) }
-        say("\nSwiftRip-Tools build complete.")
+        say("\nThe built tools are in \(artifacts.path)")
     }
 
     private struct BuildFolders {
@@ -60,16 +67,15 @@ extension Context {
         ])
     }
 
-    private func install(_ built: URL, as tool: Tool) throws -> URL {
+    private func install(_ built: URL, as tool: Tool, in tools: URL) throws {
         try requireFile(built, "built \(tool.name)")
-        let artifact = artifacts.appending(path: tool.fileName)
-        try removeIfPresent(artifact)
-        try FileManager.default.copyItem(at: built, to: artifact)
-        say("Built \(artifact.path)")
-        return artifact
+        let copy = tools.appending(path: tool.fileName)
+        try removeIfPresent(copy)
+        try FileManager.default.copyItem(at: built, to: copy)
     }
 
-    private func buildLibdvdcss(in folders: BuildFolders) throws {
+    /// Returns the finished library.
+    private func buildLibdvdcss(in folders: BuildFolders) throws -> URL {
         try requireFile(folders.source.appending(path: "meson.build"), "meson.build in the libdvdcss source")
 
         let target = "'-arch', '\(Settings.architecture)', '-mmacosx-version-min=\(Settings.minimumMacOS)'"
@@ -98,11 +104,13 @@ extension Context {
         try builder.run("ninja", ["-C", folders.build.path])
         try builder.run("ninja", ["-C", folders.build.path, "install"])
 
-        let artifact = try install(folders.prefix.appending(path: "lib/\(Tool.libdvdcss.fileName)"), as: .libdvdcss)
-        try run("install_name_tool", ["-id", "@rpath/\(Tool.libdvdcss.fileName)", artifact.path])
+        let built = folders.prefix.appending(path: "lib/\(Tool.libdvdcss.fileName)")
+        try run("install_name_tool", ["-id", "@rpath/\(Tool.libdvdcss.fileName)", built.path])
+        return built
     }
 
-    private func buildHandBrake(in folders: BuildFolders) throws {
+    /// Returns the finished HandBrakeCLI.
+    private func buildHandBrake(in folders: BuildFolders) throws -> URL {
         // Checked now, since the same fault in the finished tool shows only after a long build.
         let patch = folders.source.appending(path: handBrakePatchPath)
         try requireFile(patch, "SwiftRip patch in the HandBrake source")
@@ -119,7 +127,7 @@ extension Context {
             "--arch", Settings.architecture, "--minver", Settings.minimumMacOS,
             "--build", folders.build.path, "--prefix", folders.prefix.path, "--launch", "--launch-jobs", "0",
         ], in: folders.source)
-        _ = try install(folders.build.appending(path: Tool.handbrake.fileName), as: .handbrake)
+        return folders.build.appending(path: Tool.handbrake.fileName)
     }
 
     /// Lists the libraries in the new HandBrakeCLI. For the pinned HandBrake, that must be the

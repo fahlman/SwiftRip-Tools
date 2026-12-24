@@ -38,6 +38,8 @@ Force a rebuild with:
 swift run --package-path Scripts swiftrip-tools bootstrap --force
 ```
 
+Run one of these commands at a time in a checkout. A command that restores or builds the tools clears what another one is still working on.
+
 ## What a build needs
 
 Restoring the published package needs only Xcode. Building the tools from source needs an Apple silicon Mac with:
