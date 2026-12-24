@@ -43,56 +43,90 @@ struct PublishTests {
                 == "LIBRARY_LICENSES.md\nManifest/sources.json\nManifest/swiftrip-tools.json")
         #expect(try sandbox.file("LIBRARY_LICENSES.md", at: tagged).contains(sources.handbrake.commit))
 
-        // SwiftRip's workflow reads these names.
-        let notice = try #require(JSONSerialization.jsonObject(with: Data(sandbox.recorded("dispatch.json").utf8)) as? [String: Any])
-        #expect(notice["event_type"] as? String == "swiftrip-tools-updated")
-        #expect(notice["client_payload"] as? [String: String] == [
-            "tools_repository": "fahlman/SwiftRip-Tools", "tools_revision": tagged,
+        try expectNotice()
+    }
+
+    /// SwiftRip was sent the whole notice for the tagged commit. Its workflow reads these names.
+    func expectNotice(_ location: SourceLocation = #_sourceLocation) throws {
+        let notice = try #require(JSONSerialization.jsonObject(with: Data(sandbox.recorded("dispatch.json").utf8)) as? [String: Any], sourceLocation: location)
+        #expect(notice["event_type"] as? String == "swiftrip-tools-updated", sourceLocation: location)
+        #expect(try notice["client_payload"] as? [String: String] == [
+            "tools_repository": "fahlman/SwiftRip-Tools", "tools_revision": sandbox.releaseTag(),
             "package_version": release, "tools_release_tag": release,
             "handbrake_version": "99.0.0", "handbrake_source_tag": "swiftrip-handbrake-99.0.0",
-            "handbrake_source_commit": sources.handbrake.commit,
+            "handbrake_source_commit": sandbox.sourceTag(.handbrake),
             "libdvdcss_version": "9.9.9", "libdvdcss_source_tag": "swiftrip-libdvdcss-9.9.9",
-            "libdvdcss_source_commit": sources.libdvdcss.commit,
-        ])
+            "libdvdcss_source_commit": sandbox.sourceTag(.libdvdcss),
+        ], sourceLocation: location)
     }
 
     @Test func `each step gets only the settings it uses`() throws {
-        let result = try sandbox.run("automatic-update", "--handbrake-version", "99.0.0", "--libdvdcss-version", "9.9.9") {
-            $0.environment["SWIFTRIP_AUTOMATION_TOKEN"] = "fake"
-            // xcrun adds these when it starts Swift.
-            for name in ["CPATH", "LIBRARY_PATH"] { $0.environment[name] = "/nowhere" }
-            $0.environment["SDKROOT"] = "macosx"
-        }
+        // xcrun adds these when it starts Swift.
+        let result = try sandbox.updateAutomatically(adding: ["CPATH": "/nowhere", "LIBRARY_PATH": "/nowhere", "SDKROOT": "macosx"])
         #expect(result.succeeded, "\(result)")
         #expect(sandbox.recorded("build-settings") == "\n\n")
-        #expect(Set(sandbox.recorded("sign-ins").split(separator: "\n", omittingEmptySubsequences: false).dropLast()) == ["fake"])
+
+        // SwiftRip is told with the automation's token. Everything else uses the job's own.
+        for request in sandbox.recorded("sign-ins").split(separator: "\n") {
+            #expect(request.hasPrefix(request.contains("/SwiftRip/") ? "automation-token " : "job-token ") || request.contains("/releases/tags/"))
+        }
+        let pushes = sandbox.recorded("pushes").split(separator: "\n").map(String.init)
+        #expect(pushes == ["automation-token", "automation-token", "job-token", "job-token"].map {
+            "http.https://github.com/.extraheader Authorization: Basic \(Data("x-access-token:\($0)".utf8).base64EncodedString())"
+        })
+        for log in ["log", "git-log"] {
+            #expect(!sandbox.recorded(log).contains("-token") && !sandbox.recorded(log).contains("Authorization"), "no token is on a command line")
+        }
     }
 
     @Test func `publishing by hand follows the same steps`() throws {
-        try sandbox.makeSourceTags()
-        let prepared = try sandbox.prepare()
-        #expect(prepared.succeeded, "\(prepared)")
-        let result = try sandbox.run("publish")
+        let result = try sandbox.updateByHand()
         #expect(result.succeeded, "\(result)")
+        #expect(sandbox.recorded("build-settings") == "\n\n", "a build never gets a token")
         let tagged = try sandbox.releaseTag()
         #expect(try !tagged.isEmpty && tagged == sandbox.head())
         #expect(sandbox.draft() == "false")
         #expect(try sandbox.file("Manifest/swiftrip-tools.json", at: tagged).contains(release))
         #expect(try sandbox.file("Manifest/sources.json", at: tagged).contains(sandbox.sourceTag(.handbrake)))
-        #expect(!sandbox.isSwiftRipNotified, "only the automatic update notifies SwiftRip")
+        #expect(!sandbox.isSwiftRipNotified, "publishing does not notify SwiftRip")
 
         // The same versions built again, from a new checkout.
         let published = sandbox.recorded("releases/101/assets")
         let fresh = try sandbox.freshCheckout()
-        let rebuilt = try sandbox.prepare(in: fresh)
+        let rebuilt = try sandbox.update("prepare", in: fresh)
         #expect(rebuilt.succeeded, "\(rebuilt)")
-        let refused = try sandbox.run("publish", in: fresh)
+        let refused = try sandbox.update("publish", in: fresh)
         #expect(!refused.succeeded && refused.output.contains("not confirmed absent"), "\(refused)")
         #expect(sandbox.recorded("releases/101/assets") == published && sandbox.uploads == 1)
         #expect(try sandbox.head() == tagged)
     }
 
     // MARK: Before anything is published
+
+    @Test func `an automatic update waits for approval once it is built`() throws {
+        let result = try sandbox.updateAutomatically(isApproved: false)
+        #expect(result.succeeded && sandbox.isBuilt, "\(result)")
+        #expect(try sandbox.draft().isEmpty && sandbox.releaseTag().isEmpty && sandbox.head() == head)
+        #expect(!sandbox.isSwiftRipNotified)
+    }
+
+    @Test(arguments: ["no-environment", "no-reviewer"])
+    func `nothing is tagged, built or published unless releases need approval`(fault: String) throws {
+        try sandbox.turnOn(fault)
+        let result = try sandbox.updateAutomatically()
+        try expectStopped(result)
+        #expect(try sandbox.sourceTag(.handbrake).isEmpty && !sandbox.isBuilt && sandbox.draft().isEmpty, "\(result)")
+    }
+
+    @Test func `publishing checks again that releases need approval`() throws {
+        try sandbox.makeSourceTags()
+        let prepared = try sandbox.update("prepare")
+        #expect(prepared.succeeded, "\(prepared)")
+        try sandbox.turnOn("no-reviewer")
+        let result = try sandbox.update("publish")
+        try expectStopped(result)
+        #expect(try result.output.contains("reviewer's approval") && sandbox.draft().isEmpty && sandbox.releaseTag().isEmpty)
+    }
 
     @Test(arguments: ["with an edited file", "with an edited file marked assume-unchanged", "with an edited file marked skip-worktree",
                       "with a new file", "with a commit of its own", "whose state cannot be read", "behind the branch"])
@@ -115,7 +149,7 @@ struct PublishTests {
             try git("update-ref", "refs/heads/main", meanwhile, in: sandbox.origin)
         }
         let latest = try sandbox.head()
-        let result = try sandbox.updateAutomatically()
+        let result = try sandbox.updateByHand()
         #expect(!result.succeeded && result.output.contains("Nothing was published"), "\(result)")
         #expect(try sandbox.head() == latest)
         #expect(try sandbox.requests.isEmpty && sandbox.sourceTag(.handbrake).isEmpty && !sandbox.isBuilt, "it is refused before anything else")
@@ -132,10 +166,37 @@ struct PublishTests {
     @Test(arguments: ["commit", "stage", "hide"])
     func `a checkout that changed during the build is not published`(change: String) throws {
         try sandbox.turnOn("\(change)-during-build")
-        let result = try sandbox.updateAutomatically()
+        let result = try sandbox.updateByHand()
         try expectStopped(result)
         #expect(sandbox.isBuilt && result.output.contains("Nothing was published"), "\(result)")
         #expect(try sandbox.uploads == 0 && sandbox.draft().isEmpty && sandbox.releaseTag().isEmpty)
+
+        // The automatic update publishes from a checkout that the build never had.
+        let automatic = try sandbox.updateAutomatically()
+        #expect(automatic.succeeded, "\(automatic)")
+        let tagged = try sandbox.releaseTag()
+        #expect(try git("diff", "--name-only", head, tagged, in: sandbox.origin)
+                == "LIBRARY_LICENSES.md\nManifest/sources.json\nManifest/swiftrip-tools.json")
+        #expect(try git("rev-parse", "\(tagged)^", in: sandbox.origin) == head)
+    }
+
+    @Test func `only the package and its library list are taken from a prepared folder`() throws {
+        try sandbox.makeSourceTags()
+        let prepared = try sandbox.update("prepare")
+        #expect(prepared.succeeded, "\(prepared)")
+        let folder = sandbox.work.appending(path: "PreparedToolUpdate")
+        try place("Added by hand", at: folder.appending(path: "ReleaseNotes/\(release).md"))
+        for name in ["sources.json", "swiftrip-tools.json"] {
+            let file = folder.appending(path: "Manifest/\(name)"), original = try text(of: file)
+            try place("{\n  \"note\": \"Added by hand\"," + original.dropFirst(), at: file)
+        }
+        let result = try sandbox.update("publish")
+        #expect(result.succeeded, "\(result)")
+        let manifest = try sandbox.file("Manifest/swiftrip-tools.json", at: sandbox.releaseTag())
+        #expect(try !manifest.contains("Added by hand") && !sandbox.file("Manifest/sources.json", at: sandbox.releaseTag()).contains("Added by hand"))
+        #expect(try sandbox.file("LIBRARY_LICENSES.md", at: sandbox.releaseTag()).contains("Stand-in terms"))
+        let checksum = try #require(manifest.firstMatch(of: #/"sha256": "([0-9a-f]{64})"/#)?.1)
+        #expect(sandbox.recorded("log").contains("SHA-256: `\(checksum)`") && !sandbox.recorded("log").contains("Added by hand"))
     }
 
     @Test func `a commit that takes the pins with something else is not published`() throws {
@@ -171,7 +232,7 @@ struct PublishTests {
         #expect(sandbox.uploads == 0 && !sandbox.isBuilt, "\(result)")
     }
 
-    @Test(arguments: ["another package", "a manifest for another release", "sources for another release",
+    @Test(arguments: ["another package", "a manifest for another release", "sources for another release", "sources from another commit",
                       "a folder prepared from an earlier commit", "a folder prepared with uncommitted changes",
                       "a folder prepared with a new file", "a folder without its sources",
                       "a folder without its library list", "a library list for another HandBrake"])
@@ -182,7 +243,7 @@ struct PublishTests {
         let added = sandbox.work.appending(path: "Notes/Added.md")
         if problem == "a folder prepared with uncommitted changes" { try place("Not committed", at: readme) }
         if problem == "a folder prepared with a new file" { try place("Not committed", at: added) }
-        let prepared = try sandbox.prepare()
+        let prepared = try sandbox.update("prepare")
         #expect(prepared.succeeded, "\(prepared)")
         switch problem {
         case "another package":
@@ -191,6 +252,9 @@ struct PublishTests {
             try place(text(of: sandbox.work.appending(path: "Manifest/swiftrip-tools.json")), at: folder.appending(path: "Manifest/swiftrip-tools.json"))
         case "sources for another release":
             try place(text(of: sandbox.work.appending(path: "Manifest/sources.json")), at: folder.appending(path: "Manifest/sources.json"))
+        case "sources from another commit":
+            let sources = folder.appending(path: "Manifest/sources.json")
+            try place(text(of: sources).replacing(sandbox.sourceTag(.libdvdcss), with: String(repeating: "1", count: 40)), at: sources)
         case "a folder prepared from an earlier commit":
             try git("commit", "--quiet", "--allow-empty", "-m", "Later", in: sandbox.work)
             try git("push", "--quiet", "origin", "main", in: sandbox.work)
@@ -205,10 +269,10 @@ struct PublishTests {
         default:
             try FileManager.default.removeItem(at: folder.appending(path: "Manifest/sources.json"))
         }
-        let latest = try sandbox.head()
-        let result = try sandbox.run("publish")
+        let latest = try sandbox.head(), requests = sandbox.requests
+        let result = try sandbox.update("publish")
         #expect(try !result.succeeded && sandbox.head() == latest, "\(result)")
-        #expect(sandbox.requests.isEmpty, "it is refused before GitHub is asked anything")
+        #expect(sandbox.requests == requests, "it is refused before GitHub is asked anything")
     }
 
     // MARK: While publishing
@@ -219,14 +283,14 @@ struct PublishTests {
         try expectStopped(result)
         #expect(try sandbox.draft().isEmpty && sandbox.releaseTag().isEmpty)
         try sandbox.turnOff("fail-create")
-        let retry = try sandbox.updateAutomatically(in: sandbox.freshCheckout())
+        let retry = try sandbox.updateAutomatically()
         #expect(retry.succeeded && sandbox.isSwiftRipNotified, "\(retry)")
     }
 
     @Test func `a draft left by a failed upload is kept and reported`() throws {
         try sandbox.turnOn("fail-upload")
         try expectStopped(sandbox.updateAutomatically())
-        let retry = try sandbox.updateAutomatically(in: sandbox.freshCheckout())
+        let retry = try sandbox.updateAutomatically()
         try expectStopped(retry)
         #expect(try sandbox.uploads == 1 && sandbox.draft() == "true" && sandbox.releaseTag().isEmpty)
         #expect(retry.output.contains("delete the draft release") && retry.output.contains("Release ID 101"), "\(retry)")
@@ -271,13 +335,34 @@ struct PublishTests {
         try sandbox.turnOn("fail-publish")
         try expectStopped(sandbox.updateAutomatically())
         let tagged = try sandbox.releaseTag()
-        let retry = try sandbox.updateAutomatically(in: sandbox.freshCheckout())
+        let retry = try sandbox.updateAutomatically()
         try expectStopped(retry)
         #expect(try !tagged.isEmpty && sandbox.releaseTag() == tagged && sandbox.draft() == "true")
         #expect(retry.output.contains("publish that draft"), "\(retry)")
     }
 
     // MARK: After publishing
+
+    @Test(arguments: ["fail-dispatch", "receiver-off"])
+    func `a notice SwiftRip did not get is reported, and can be sent again`(fault: String) throws {
+        try sandbox.turnOn(fault)
+        let result = try sandbox.updateAutomatically()
+        #expect(!result.succeeded && !sandbox.isSwiftRipNotified, "\(result)")
+        #expect(result.output.contains("notify-swiftrip --release \(release)"), "\(result)")
+        #expect(try sandbox.draft() == "false" && sandbox.releaseTag() == sandbox.head(), "the release itself is finished")
+
+        try sandbox.turnOff(fault)
+        let again = try sandbox.run("notify-swiftrip", "--release", release, in: sandbox.freshCheckout())
+        #expect(again.succeeded, "\(again)")
+        try expectNotice()
+    }
+
+    @Test func `SwiftRip is never told about a release that is not public`() throws {
+        try sandbox.turnOn("fail-publish")
+        try expectStopped(sandbox.updateAutomatically())
+        let result = try sandbox.run("notify-swiftrip", "--release", release)
+        #expect(!result.succeeded && !sandbox.isSwiftRipNotified, "\(result)")
+    }
 
     @Test func `a branch that changes during publication is left for a person`() throws {
         try sandbox.turnOn("move-main")

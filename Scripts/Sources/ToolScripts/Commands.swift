@@ -25,20 +25,29 @@ private let usage = """
           Builds and packages an update, by default of the pinned versions, and writes it with
           its manifest, source pins, library list and release notes to PreparedToolUpdate,
           which each run replaces. Any other folder given must not exist yet. Publishes nothing.
+      check-release --handbrake-version VERSION --libdvdcss-version VERSION
+          Stops unless a release of these versions could be published from this checkout: it
+          must be the latest main, with no such release, draft or tag, and releases must need
+          a reviewer's approval. Changes nothing. Only someone who may write to this repository
+          can see its drafts.
 
     Commands that change GitHub. Each needs its own approval first; see Releases in REPO_AGENTS.md:
       sync-sources --handbrake-version VERSION --libdvdcss-version VERSION [--dry-run]
           Makes the SwiftRip source tags for these upstream versions and pushes them, with the
           token in SWIFTRIP_AUTOMATION_TOKEN. An existing tag is never moved, and one that does
-          not match upstream's release is an error. With --dry-run, pushes nothing.
-      publish [--prepared-dir PATH]
-          Publishes a prepared folder, by default PreparedToolUpdate, from a clean checkout of
-          the latest main that the folder was prepared from. Commits its pins, publishes its
-          package as a release tagged at that commit, then pushes the pins. Does not notify
-          SwiftRip.
-      automatic-update --handbrake-version VERSION --libdvdcss-version VERSION
-          Runs sync-sources, prepare and publish, then notifies SwiftRip. The token in
-          SWIFTRIP_AUTOMATION_TOKEN needs write access to all four repositories.
+          not match upstream's release is an error. HandBrake's release must be signed. With
+          --dry-run, pushes nothing.
+      publish --handbrake-version VERSION --libdvdcss-version VERSION [--prepared-dir PATH]
+          Publishes these versions' package from a prepared folder, by default
+          PreparedToolUpdate, and builds nothing. This must be a clean checkout of the latest
+          main, which the folder was prepared from. Commits the pins, publishes the package as
+          a release tagged at that commit, then pushes the pins. Does not notify SwiftRip.
+      notify-swiftrip --release NAME
+          Tells SwiftRip about a published release, which starts a release of SwiftRip.
+
+    The Upstream Updates workflow runs check-updates, check-release, sync-sources, prepare,
+    publish and notify-swiftrip, in that order. gh must be signed in for all of them but
+    prepare, and GH_TOKEN signs in both gh and Git.
     """
 
 /// The command was written wrongly, so nothing was done.
@@ -107,20 +116,22 @@ private func perform(_ command: String, _ options: Options, in context: Context)
                                   in: options.value("--output-dir").map(context.folder))
     case "sync-sources":
         try options.allowOnly("--handbrake-version", "--libdvdcss-version", "--dry-run")
-        _ = try context.syncSources(handbrake: options.requiredVersion("--handbrake-version"),
-                                    libdvdcss: options.requiredVersion("--libdvdcss-version"),
-                                    pushingWith: options.has("--dry-run") ? nil : context.automationToken())
-    case "publish":
-        try options.allowOnly("--prepared-dir")
-        let folder = options.value("--prepared-dir").map(context.folder) ?? context.preparedFolder
-        let update = PreparedUpdate(folder: folder, release: try ToolSources(contentsOf: PreparedUpdate.sources(in: folder)).release)
-        var publisher = Publisher(update.release, in: context)
-        _ = try publisher.publish(update)
-    case "automatic-update":
+        let release = try options.requiredRelease()
+        let token = try options.has("--dry-run") ? nil : context.automationToken()
+        // Only the push is given the token.
+        try context.setting(["SWIFTRIP_AUTOMATION_TOKEN": nil])
+            .syncSources(handbrake: release.handbrake, libdvdcss: release.libdvdcss, pushingWith: token)
+    case "check-release":
         try options.allowOnly("--handbrake-version", "--libdvdcss-version")
-        try context.updateAutomatically(handbrake: options.requiredVersion("--handbrake-version"),
-                                        libdvdcss: options.requiredVersion("--libdvdcss-version"),
-                                        token: context.automationToken())
+        try Publisher(options.requiredRelease(), in: context).requirePublishable()
+    case "publish":
+        try options.allowOnly("--handbrake-version", "--libdvdcss-version", "--prepared-dir")
+        var publisher = try Publisher(options.requiredRelease(), in: context)
+        try publisher.publish(preparedIn: options.value("--prepared-dir").map(context.folder) ?? context.preparedFolder)
+    case "notify-swiftrip":
+        try options.allowOnly("--release")
+        guard let name = options.value("--release") else { throw UsageError(description: "--release is needed.") }
+        try context.notifySwiftRip(of: name)
     default:
         throw UsageError(description: "There is no command named \(command).")
     }
@@ -179,8 +190,12 @@ private struct Options {
         return version
     }
 
-    func requiredVersion(_ name: String) throws -> ReleaseVersion {
-        guard let version = try self.version(name) else { throw UsageError(description: "\(name) is needed.") }
-        return version
+    /// The release named by both tools' versions.
+    func requiredRelease() throws -> Release {
+        func version(_ name: String) throws -> ReleaseVersion {
+            guard let version = try self.version(name) else { throw UsageError(description: "\(name) is needed.") }
+            return version
+        }
+        return Release(handbrake: try version("--handbrake-version"), libdvdcss: try version("--libdvdcss-version"))
     }
 }
