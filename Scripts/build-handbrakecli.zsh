@@ -6,13 +6,12 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 TOOLS_DIR="$ROOT_DIR"
 COMMON_SCRIPT="$SCRIPT_DIR/lib/common.zsh"
 BUILD_DIR="$TOOLS_DIR/Build/handbrake"
-TOOLS_ARCH="${SWIFTRIP_TOOLS_ARCH:-arm64}"
-ARTIFACTS_DIR="$TOOLS_DIR/Artifacts/macos-$TOOLS_ARCH"
 
 # shellcheck source=/dev/null
 source "$COMMON_SCRIPT"
 read_sources "$SOURCES_FILE"
 
+ARTIFACTS_DIR="$TOOLS_DIR/Artifacts/macos-$TOOLS_ARCH"
 HANDBRAKE_SOURCE_DIR="$BUILD_DIR/source"
 LIBDVDREAD_PATCH="$HANDBRAKE_SOURCE_DIR/contrib/libdvdread/A03-macOS-hardened-runtime-dlopen.patch"
 
@@ -26,9 +25,7 @@ echo "Build:     $BUILD_DIR"
 echo "Artifacts: $ARTIFACTS_DIR"
 echo "Version:   $HANDBRAKE_VERSION"
 echo "Fork tag:  $HANDBRAKE_TAG"
-echo "Arch:      $TOOLS_ARCH"
 
-assert_supported_tools_arch "$TOOLS_ARCH" "HandBrakeCLI"
 require_command git
 
 mkdir -p "$BUILD_DIR"
@@ -43,7 +40,7 @@ require_file "$LIBDVDREAD_PATCH" "SwiftRip HandBrake fork libdvdread patch"
 require_libdvdcss_app_path "$LIBDVDREAD_PATCH"
 
 echo ""
-echo "Building HandBrakeCLI for $TOOLS_ARCH..."
+echo "Building HandBrakeCLI..."
 
 rm -rf "$ARCH_BUILD_DIR" "$ARCH_PREFIX_DIR"
 

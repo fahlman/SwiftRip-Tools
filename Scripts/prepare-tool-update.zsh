@@ -176,50 +176,24 @@ print -r -- "$(git -C "$ROOT_DIR" rev-parse HEAD)${changes:+-dirty}" > "$OUTPUT_
 export SWIFTRIP_TOOLS_SOURCES="$OUTPUT_DIR/Manifest/sources.json"
 write_sources "$SWIFTRIP_TOOLS_SOURCES"
 
-typeset -A package_sha_by_arch
-typeset -A package_name_by_arch
-typeset -A package_url_by_arch
+echo ""
+echo "Building and packaging..."
+"$SCRIPT_DIR/build-swiftrip-tools.zsh"
+"$SCRIPT_DIR/package-swiftrip-tools.zsh"
 
-for arch in arm64; do
-    assert_supported_tools_arch "$arch"
+ARTIFACT_NAME="$(swiftrip_tools_artifact_name "$PACKAGE_VERSION")"
+require_file "$ROOT_DIR/Packages/$ARTIFACT_NAME" "package"
+cp "$ROOT_DIR/Build/handbrake/LIBRARY_LICENSES.md" "$OUTPUT_DIR/LIBRARY_LICENSES.md"
+cp "$ROOT_DIR/Packages/$ARTIFACT_NAME" "$OUTPUT_DIR/Packages/$ARTIFACT_NAME"
+PACKAGE_SHA256="$(sha256_file "$OUTPUT_DIR/Packages/$ARTIFACT_NAME")"
+echo "$PACKAGE_SHA256  $ARTIFACT_NAME" > "$OUTPUT_DIR/Packages/$ARTIFACT_NAME.sha256"
 
-    artifact_name="$(swiftrip_tools_artifact_name "$PACKAGE_VERSION")"
-    package_url="${RELEASE_BASE_URL}/${artifact_name}"
-    package_name_by_arch[$arch]="$artifact_name"
-    package_url_by_arch[$arch]="$package_url"
-
-    echo ""
-    echo "Preparing $arch package..."
-
-    SWIFTRIP_TOOLS_ARCH="$arch" \
-        "$SCRIPT_DIR/build-swiftrip-tools.zsh"
-
-    "$SCRIPT_DIR/package-swiftrip-tools.zsh" --arch "$arch"
-
-    cp "$ROOT_DIR/Build/handbrake/LIBRARY_LICENSES.md" "$OUTPUT_DIR/LIBRARY_LICENSES.md"
-
-    package_path="$ROOT_DIR/Packages/$artifact_name"
-    require_file "$package_path" "$arch package"
-
-    package_sha="$(sha256_file "$package_path")"
-    package_sha_by_arch[$arch]="$package_sha"
-    cp "$package_path" "$OUTPUT_DIR/Packages/$artifact_name"
-
-    echo "$package_sha  $artifact_name" > "$OUTPUT_DIR/Packages/${artifact_name}.sha256"
-
-    case "$arch" in
-        arm64)
-            manifest_name="swiftrip-tools.json"
-            ;;
-    esac
-
-    write_manifest \
-        "$OUTPUT_DIR/Manifest/$manifest_name" \
-        "$PACKAGE_VERSION" \
-        "$artifact_name" \
-        "$package_url" \
-        "$package_sha"
-done
+write_manifest \
+    "$OUTPUT_DIR/Manifest/swiftrip-tools.json" \
+    "$PACKAGE_VERSION" \
+    "$ARTIFACT_NAME" \
+    "$RELEASE_BASE_URL/$ARTIFACT_NAME" \
+    "$PACKAGE_SHA256"
 
 release_notes_path="$OUTPUT_DIR/ReleaseNotes/${PACKAGE_VERSION}.md"
 cat > "$release_notes_path" <<EOF
@@ -234,8 +208,8 @@ Prepared SwiftRip-Tools package set for SwiftRip.app.
 
 ## Assets
 
-- \`${package_name_by_arch[arm64]}\`
-  - SHA-256: \`${package_sha_by_arch[arm64]}\`
+- \`${ARTIFACT_NAME}\`
+  - SHA-256: \`${PACKAGE_SHA256}\`
 
 ## Provenance
 
@@ -266,9 +240,9 @@ cat > "$summary_path" <<EOF
 
 ## Packages
 
-| Arch | Package | SHA-256 |
-| --- | --- | --- |
-| arm64 | \`${package_name_by_arch[arm64]}\` | \`${package_sha_by_arch[arm64]}\` |
+| Package | SHA-256 |
+| --- | --- |
+| \`${ARTIFACT_NAME}\` | \`${PACKAGE_SHA256}\` |
 
 ## Generated Files
 

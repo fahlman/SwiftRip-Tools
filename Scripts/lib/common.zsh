@@ -1,6 +1,7 @@
 # Every SwiftRip tool artifact targets the newest macOS, which runs only on
 # Apple silicon, so arm64 is the only architecture (see the shared rules).
 SWIFTRIP_TOOLS_MIN_MACOS="27.0"
+TOOLS_ARCH="arm64"
 
 # A package's name includes its minimum macOS, so rebuilding the same HandBrake
 # and libdvdcss for a newer macOS publishes a new release instead of replacing
@@ -14,7 +15,7 @@ swiftrip_tools_package_version() {
 
 # The file name of a package, given its version from the function above.
 swiftrip_tools_artifact_name() {
-    print -r -- "swiftrip-tools-macos-arm64-$1.tar.gz"
+    print -r -- "swiftrip-tools-macos-$TOOLS_ARCH-$1.tar.gz"
 }
 
 TOOLS_REPOSITORY="fahlman/SwiftRip-Tools"
@@ -282,34 +283,6 @@ require_value() {
         echo "ERROR: Missing required value: $name" >&2
         exit 1
     fi
-}
-
-assert_supported_tools_arch() {
-    local arch="$1"
-    local label="${2:-SwiftRip-Tools}"
-
-    case "$arch" in
-        arm64)
-            ;;
-        *)
-            echo "ERROR: Unsupported $label architecture: $arch" >&2
-            echo "Supported architecture: arm64. Intel builds were retired: macOS $SWIFTRIP_TOOLS_MIN_MACOS runs only on Apple silicon." >&2
-            exit 64
-            ;;
-    esac
-}
-
-manifest_file_for_arch() {
-    local tools_dir="$1"
-    local arch="$2"
-
-    assert_supported_tools_arch "$arch"
-
-    case "$arch" in
-        arm64)
-            echo "$tools_dir/Manifest/swiftrip-tools.json"
-            ;;
-    esac
 }
 
 json_value() {

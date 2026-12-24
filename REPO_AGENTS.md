@@ -27,7 +27,7 @@ scripts to Swift, as the shared rules require, is #16.
 - Minimum macOS: 27.0, set once as `SWIFTRIP_TOOLS_MIN_MACOS` in
   `Scripts/lib/common.zsh` and applied to HandBrakeCLI, its bundled libraries,
   and libdvdcss. Packages published before September 26, 2026 predate it.
-- Architecture: arm64 only.
+- Architecture: arm64 only, set once as `TOOLS_ARCH` in the same file.
 - Swift language mode: the native tools have no Swift sources. Test scripts in
   `Scripts/` run in the Swift 6 language mode.
 - Compiler and SDK: the scripts pin neither. Record the Xcode, Apple Clang, and
@@ -127,7 +127,7 @@ command here asks for every check on every commit.
 - **Library list changes:** run its test, then one build of the pinned commit with
   `Prepare Tool Update`, which compares the committed list with what was built.
 - **Manifest or download-URL changes:** run the pinned fetch from an empty
-  package cache, as CI does (`Scripts/fetch-swiftrip-tools.zsh --arch arm64`). A
+  package cache, as CI does (`Scripts/fetch-swiftrip-tools.zsh`). A
   native rebuild cannot validate a changed download.
 - **Patch-helper changes:** check the helper on a disposable patch fixture. Source
   sync applies it, and both build routes consume an already patched fork.

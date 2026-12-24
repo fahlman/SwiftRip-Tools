@@ -4,16 +4,14 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 COMMON_SCRIPT="$SCRIPT_DIR/lib/common.zsh"
-TOOLS_ARCH="${SWIFTRIP_TOOLS_ARCH:-arm64}"
-# A fetched package is checked in another folder before it replaces this one.
-ARTIFACTS_DIR="${1:-$ROOT_DIR/Artifacts/macos-$TOOLS_ARCH}"
-HANDBRAKE_ARTIFACT="$ARTIFACTS_DIR/HandBrakeCLI"
-LIBDVDCSS_ARTIFACT="$ARTIFACTS_DIR/libdvdcss.2.dylib"
 
 # shellcheck source=/dev/null
 source "$COMMON_SCRIPT"
 
-assert_supported_tools_arch "$TOOLS_ARCH"
+# A fetched package is checked in another folder before it replaces this one.
+ARTIFACTS_DIR="${1:-$ROOT_DIR/Artifacts/macos-$TOOLS_ARCH}"
+HANDBRAKE_ARTIFACT="$ARTIFACTS_DIR/HandBrakeCLI"
+LIBDVDCSS_ARTIFACT="$ARTIFACTS_DIR/libdvdcss.2.dylib"
 
 # Compares the binary's own slices. `file` also prints the path, and the folder is
 # named for the architecture.
@@ -70,7 +68,6 @@ require_system_libraries() {
 
 echo "SwiftRip-Tools: verify artifacts"
 echo "Artifacts: $ARTIFACTS_DIR"
-echo "Arch:      $TOOLS_ARCH"
 
 require_executable "$HANDBRAKE_ARTIFACT"
 require_file "$LIBDVDCSS_ARTIFACT" "libdvdcss.2.dylib artifact"
