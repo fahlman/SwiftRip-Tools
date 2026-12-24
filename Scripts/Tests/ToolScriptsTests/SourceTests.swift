@@ -1,0 +1,109 @@
+import Foundation
+import Testing
+@testable import ToolScripts
+
+/// The source tags, HandBrake's patch, and the check for new upstream releases.
+struct SourceTests {
+    let sandbox: Sandbox
+
+    init() throws { sandbox = try Sandbox() }
+
+    @Test func `source tags reach repositories that lack the newer history`() throws {
+        var released: [Tool: String] = [:]
+        for tool in Tool.allCases {
+            let upstream = sandbox.upstream(tool), version = tool == .handbrake ? "99.0.0" : "9.9.9"
+            released[tool] = try git("rev-parse", "HEAD", in: upstream)
+            // A branch with the release's name, at another commit.
+            try git("checkout", "--quiet", "-b", version, "HEAD~1", in: upstream)
+            try git("commit", "--quiet", "--allow-empty", "-m", "Not the release", in: upstream)
+        }
+        try sandbox.makeSourceTags()
+        #expect(try sandbox.sourceTag(.libdvdcss) == released[.libdvdcss], "libdvdcss is the unchanged upstream release")
+        let handbrake = sandbox.swiftRip(.handbrake), tag = try sandbox.sourceTag(.handbrake)
+        #expect(try git("rev-parse", "\(tag)^", in: handbrake) == released[.handbrake], "the patch sits on the upstream release")
+        #expect(try git("diff", "--name-only", "\(tag)^", tag, in: handbrake) == handBrakePatchPath)
+        #expect(try git("show", "\(tag):\(handBrakePatchPath)", in: handbrake)
+            == #"+  #define CSS_USR_LOCAL_LIB "@executable_path/../Frameworks/libdvdcss.2.dylib""#)
+
+        // An existing tag stays where it is, even if upstream's has moved.
+        try git("tag", "--force", "99.0.0", in: sandbox.upstream(.handbrake))
+        try sandbox.makeSourceTags()
+        #expect(try sandbox.sourceTag(.handbrake) == tag)
+    }
+
+    @Test func `source tags are pushed only when asked and signed in`() throws {
+        let versions = ["--handbrake-version", "99.0.0", "--libdvdcss-version", "9.9.9"]
+        let trial = try sandbox.run("sync-sources", versions[0], versions[1], versions[2], versions[3], "--dry-run")
+        #expect(trial.succeeded && trial.output.contains("Not pushed: swiftrip-handbrake-99.0.0"), "\(trial)")
+        let unsigned = try sandbox.run("sync-sources", versions[0], versions[1], versions[2], versions[3])
+        #expect(!unsigned.succeeded, "\(unsigned)")
+        #expect(try sandbox.sourceTag(.handbrake).isEmpty && sandbox.sourceTag(.libdvdcss).isEmpty)
+    }
+
+    @Test func `HandBrake's patch changes exactly one line`() throws {
+        let old = #"+  #define CSS_USR_LOCAL_LIB "/usr/local/lib/libdvdcss.2.dylib""#
+        let new = #"+  #define CSS_USR_LOCAL_LIB "@executable_path/../Frameworks/libdvdcss.2.dylib""#
+        let file = sandbox.root.appending(path: "A03.patch")
+        let context = try sandbox.context(output: .nullDevice)
+        for (before, after) in [("a\n\(old)\nb\n", "a\n\(new)\nb\n"), ("a\n\(new)\nb\n", "a\n\(new)\nb\n")] {
+            try place(before, at: file)
+            try context.applyAppLibraryPatch(to: file)
+            #expect(try text(of: file) == after)
+        }
+        for unclear in ["a\n", "\(old)\n\(old)\n", "\(old)\n\(new)\n"] {
+            try place(unclear, at: file)
+            #expect(throws: ScriptError.self) { try context.applyAppLibraryPatch(to: file) }
+            #expect(try text(of: file) == unclear)
+        }
+    }
+
+    // MARK: New releases
+
+    /// Checks for updates when upstream's newest HandBrake release has this tag. The results
+    /// are the ones the workflow reads, or empty if the check stopped.
+    func check(handbrakeTag: String) throws -> (result: Outcome, outputs: [String: String]) {
+        try place("#!/bin/zsh\nprint -r -- '{\"tag_name\":\"\(handbrakeTag)\"}'", at: sandbox.fake.appending(path: "curl"), executable: true)
+        let file = sandbox.root.appending(path: "outputs-\(UUID().uuidString)")
+        let result = try sandbox.run("check-updates") { $0.environment["GITHUB_OUTPUT"] = file.path }
+        let lines = ((try? text(of: file)) ?? "").split(separator: "\n").map { $0.split(separator: "=", maxSplits: 1).map(String.init) }
+        return (result, Dictionary(uniqueKeysWithValues: lines.map { ($0[0], $0[1]) }))
+    }
+
+    @Test func `the update check never offers an older or unreadable version`() throws {
+        for tag in ["0.0.1", "99.0.0", "100.0.0-rc1", "preview/101.0.0"] { try git("tag", tag, in: sandbox.upstream(.libdvdcss)) }
+        let pinned = try ToolSources(contentsOf: sandbox.work.appending(path: "Manifest/sources.json"))
+        let withdrawn = try check(handbrakeTag: "0.0.1")
+        #expect(withdrawn.outputs == ["update_available": "true", "latest_libdvdcss_version": "99.0.0",
+                                      "latest_handbrake_version": "\(pinned.handbrake.version)"], "\(withdrawn.result)")
+        #expect(try check(handbrakeTag: "v99.0.0").outputs["latest_handbrake_version"] == "99.0.0")
+        let unreadable = try check(handbrakeTag: "nightly")
+        #expect(!unreadable.result.succeeded && unreadable.outputs.isEmpty, "\(unreadable.result)")
+    }
+
+    @Test func `the update check offers nothing when both pins are the newest`() throws {
+        try git("tag", "--delete", "9.9.9", in: sandbox.upstream(.libdvdcss))
+        let pinned = try ToolSources(contentsOf: sandbox.work.appending(path: "Manifest/sources.json"))
+        try git("tag", "\(pinned.libdvdcss.version)", in: sandbox.upstream(.libdvdcss))
+        let result = try check(handbrakeTag: "\(pinned.handbrake.version)")
+        #expect(result.result.succeeded && result.outputs["update_available"] == "false", "\(result.result)")
+    }
+
+    @Test(arguments: Tool.allCases)
+    func `an unreadable pin stops the update check`(tool: Tool) throws {
+        let file = sandbox.work.appending(path: "Manifest/sources.json")
+        let pinned = try ToolSources(contentsOf: file)[tool].version
+        let original = try text(of: file)
+        let broken = original.replacing("\"version\": \"\(pinned)\"", with: "\"version\": \"nightly-\(pinned)\"")
+        try #require(broken != original)
+        try place(broken, at: file)
+        // The other tool has an update.
+        let result = try check(handbrakeTag: "99.0.0")
+        #expect(!result.result.succeeded && result.outputs.isEmpty, "\(result.result)")
+    }
+
+    @Test func `the update check stops when libdvdcss has no release`() throws {
+        try git("tag", "--delete", "9.9.9", in: sandbox.upstream(.libdvdcss))
+        let result = try check(handbrakeTag: "99.0.0")
+        #expect(!result.result.succeeded && result.outputs.isEmpty, "\(result.result)")
+    }
+}

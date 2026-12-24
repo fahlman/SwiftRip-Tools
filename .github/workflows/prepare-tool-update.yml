@@ -29,10 +29,7 @@ jobs:
       - name: Prepare candidate packages
         env:
           HANDBRAKE_VERSION: ${{ inputs.handbrake_version }}
-        run: |
-          Scripts/prepare-tool-update.zsh \
-            --handbrake-version "$HANDBRAKE_VERSION" \
-            --output-dir PreparedToolUpdate
+        run: swift run --package-path Scripts swiftrip-tools prepare --handbrake-version "$HANDBRAKE_VERSION"
 
       - name: Write job summary
         if: always()

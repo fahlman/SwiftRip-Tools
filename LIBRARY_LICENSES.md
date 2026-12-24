@@ -4,7 +4,7 @@ HandBrakeCLI 1.11.2 contains these free libraries. HandBrake builds them in, and
 
 This list was made from the archives that a build of SwiftRip-HandBrake commit `e1ac9de2cf1aa24c2b8a651b13735c21335a1229` downloaded. HandBrake changes some of the libraries with the patches in that commit's [contrib folder](https://github.com/fahlman/SwiftRip-HandBrake/tree/e1ac9de2cf1aa24c2b8a651b13735c21335a1229/contrib).
 
-`Scripts/write-library-licenses.swift` writes this file. Don't edit it by hand.
+Each build of HandBrakeCLI writes this file. Don't edit it by hand.
 
 | Library | Version | License |
 | --- | --- | --- |
