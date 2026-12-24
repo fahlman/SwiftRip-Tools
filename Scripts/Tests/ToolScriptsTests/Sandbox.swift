@@ -397,7 +397,11 @@ fi
 url=$1
 shift
 case "$method $url" in
-    "POST repos/fahlman/SwiftRip/dispatches") cat > "$FAKE/dispatch.json" ;;
+    "GET repos/fahlman/SwiftRip/actions/workflows/consume-tool-update.yml")
+        if on receiver-off; then print disabled_manually; else print active; fi ;;
+    "POST repos/fahlman/SwiftRip/dispatches")
+        on fail-dispatch && exit 1
+        cat > "$FAKE/dispatch.json" ;;
     "POST repos/fahlman/SwiftRip-Tools/releases")
         on fail-create && exit 1
         for argument in "$@"; do
@@ -430,7 +434,7 @@ case "$method $url" in
         for folder in "$FAKE"/releases/*(/); do
             id="${folder:t}"
             if [[ "$(tag_of $id)" == "${url##*/}" && "$(draft_of $id)" == false ]]; then
-                show $id
+                if [[ "$*" == "--jq .draft" ]]; then draft_of $id; else show $id; fi
                 exit 0
             fi
         done

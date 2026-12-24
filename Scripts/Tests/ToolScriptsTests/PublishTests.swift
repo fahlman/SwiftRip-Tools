@@ -43,17 +43,21 @@ struct PublishTests {
                 == "LIBRARY_LICENSES.md\nManifest/sources.json\nManifest/swiftrip-tools.json")
         #expect(try sandbox.file("LIBRARY_LICENSES.md", at: tagged).contains(sources.handbrake.commit))
 
-        // SwiftRip's workflow reads these names.
-        let notice = try #require(JSONSerialization.jsonObject(with: Data(sandbox.recorded("dispatch.json").utf8)) as? [String: Any])
-        #expect(notice["event_type"] as? String == "swiftrip-tools-updated")
-        #expect(notice["client_payload"] as? [String: String] == [
-            "tools_repository": "fahlman/SwiftRip-Tools", "tools_revision": tagged,
+        try expectNotice()
+    }
+
+    /// SwiftRip was sent the whole notice for the tagged commit. Its workflow reads these names.
+    func expectNotice(_ location: SourceLocation = #_sourceLocation) throws {
+        let notice = try #require(JSONSerialization.jsonObject(with: Data(sandbox.recorded("dispatch.json").utf8)) as? [String: Any], sourceLocation: location)
+        #expect(notice["event_type"] as? String == "swiftrip-tools-updated", sourceLocation: location)
+        #expect(try notice["client_payload"] as? [String: String] == [
+            "tools_repository": "fahlman/SwiftRip-Tools", "tools_revision": sandbox.releaseTag(),
             "package_version": release, "tools_release_tag": release,
             "handbrake_version": "99.0.0", "handbrake_source_tag": "swiftrip-handbrake-99.0.0",
-            "handbrake_source_commit": sources.handbrake.commit,
+            "handbrake_source_commit": sandbox.sourceTag(.handbrake),
             "libdvdcss_version": "9.9.9", "libdvdcss_source_tag": "swiftrip-libdvdcss-9.9.9",
-            "libdvdcss_source_commit": sources.libdvdcss.commit,
-        ])
+            "libdvdcss_source_commit": sandbox.sourceTag(.libdvdcss),
+        ], sourceLocation: location)
     }
 
     @Test func `each step gets only the settings it uses`() throws {
@@ -278,6 +282,27 @@ struct PublishTests {
     }
 
     // MARK: After publishing
+
+    @Test(arguments: ["fail-dispatch", "receiver-off"])
+    func `a notice SwiftRip did not get is reported, and can be sent again`(fault: String) throws {
+        try sandbox.turnOn(fault)
+        let result = try sandbox.updateAutomatically()
+        #expect(!result.succeeded && !sandbox.isSwiftRipNotified, "\(result)")
+        #expect(result.output.contains("notify-swiftrip --release \(release)"), "\(result)")
+        #expect(try sandbox.draft() == "false" && sandbox.releaseTag() == sandbox.head(), "the release itself is finished")
+
+        try sandbox.turnOff(fault)
+        let again = try sandbox.run("notify-swiftrip", "--release", release, in: sandbox.freshCheckout())
+        #expect(again.succeeded, "\(again)")
+        try expectNotice()
+    }
+
+    @Test func `SwiftRip is never told about a release that is not public`() throws {
+        try sandbox.turnOn("fail-publish")
+        try expectStopped(sandbox.updateAutomatically())
+        let result = try sandbox.run("notify-swiftrip", "--release", release)
+        #expect(!result.succeeded && !sandbox.isSwiftRipNotified, "\(result)")
+    }
 
     @Test func `a branch that changes during publication is left for a person`() throws {
         try sandbox.turnOn("move-main")
