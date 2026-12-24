@@ -57,6 +57,23 @@ struct SourceTests {
         }
     }
 
+    @Test func `a request is tried three times`() throws {
+        var context = try sandbox.context(output: .nullDevice)
+        var pauses: [Int] = [], tries = 0
+        context.wait = { pauses.append($0) }
+        func answer(onTry wanted: Int) throws -> Int {
+            tries = 0
+            return try context.request {
+                tries += 1
+                if tries < wanted { throw ScriptError("No answer") }
+                return tries
+            }
+        }
+        #expect(try answer(onTry: 3) == 3 && pauses == [5, 10])
+        #expect(throws: ScriptError.self) { try answer(onTry: 4) }
+        #expect(tries == 3)
+    }
+
     // MARK: New releases
 
     /// Checks for updates when upstream's newest HandBrake release has this tag. The results

@@ -115,6 +115,40 @@ extension Context {
     }
 }
 
+// MARK: - Asking servers
+
+extension Context {
+    /// Makes a request that is safe to repeat, up to three times.
+    func request<Answer>(_ body: () throws -> Answer) throws -> Answer {
+        for delay in [5, 10] {
+            do {
+                return try body()
+            } catch {
+                warn("\(error)\nTrying again in \(delay)s.")
+                wait(delay)
+            }
+        }
+        return try body()
+    }
+
+    /// Runs a Git command that reaches a source repository, and returns what it printed. It
+    /// never waits for a password, or for a connection that stalled.
+    func sourceGit(_ arguments: [String]) throws -> String {
+        let patient = setting(["GIT_TERMINAL_PROMPT": "0"])
+        return try request {
+            try patient.capture("git", ["-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=20"] + arguments)
+        }
+    }
+
+    /// Downloads with curl, and returns what it printed. It stops waiting for a server that
+    /// does not answer, or for a download that stalled.
+    func download(_ arguments: [String]) throws -> String {
+        try request {
+            try capture("curl", ["-fL", "--connect-timeout", "20", "--speed-limit", "1", "--speed-time", "20"] + arguments)
+        }
+    }
+}
+
 // MARK: - Files
 
 /// True if anything is there, even a link that leads nowhere.

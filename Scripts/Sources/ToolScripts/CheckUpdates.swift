@@ -7,16 +7,16 @@ extension Context {
         say("Checking pinned upstream tool versions...")
         let pinned = try pinnedSources()
 
-        var request = ["-fsSL", "-H", "Accept: application/vnd.github+json", "-H", "X-GitHub-Api-Version: 2022-11-28"]
+        var request = ["-sS", "-H", "Accept: application/vnd.github+json", "-H", "X-GitHub-Api-Version: 2022-11-28"]
         if let token = environment["GITHUB_TOKEN"], !token.isEmpty { request += ["-H", "Authorization: Bearer \(token)"] }
         struct LatestRelease: Decodable { var tag_name: String }
-        let answer = try capture("curl", request + ["https://api.github.com/repos/HandBrake/HandBrake/releases/latest"])
+        let answer = try download(request + ["https://api.github.com/repos/HandBrake/HandBrake/releases/latest"])
         guard let latest = try? JSONDecoder().decode(LatestRelease.self, from: Data(answer.utf8)) else {
             throw ScriptError("GitHub's answer does not name HandBrake's latest release.")
         }
         let handbrake = try newest(.handbrake, among: [latest.tag_name], pinned: pinned.handbrake.version)
 
-        let tags = try askSourceRepository(["ls-remote", "--tags", "--refs", repositories.libdvdcss.upstream])
+        let tags = try sourceGit(["ls-remote", "--tags", "--refs", repositories.libdvdcss.upstream])
             .split(separator: "\n").compactMap { $0.split(separator: "\t").last?.trimmingPrefix("refs/tags/") }
         let libdvdcss = try newest(.libdvdcss, among: tags.map(String.init), pinned: pinned.libdvdcss.version)
 
