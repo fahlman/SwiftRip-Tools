@@ -95,6 +95,13 @@ extension Context {
         return PinnedSource(version: wanted.version, commit: found)
     }
 
+    /// Stops unless each of these sources is still what its SwiftRip source tag names.
+    func requireSourceTags(of sources: ToolSources) throws {
+        for tool in Tool.allCases {
+            _ = try resolve(tool, WantedSource(version: sources[tool].version, commit: sources[tool].commit))
+        }
+    }
+
     private func releaseNotes(for sources: ToolSources, _ manifest: PackageManifest) -> String {
         """
         # HandBrake \(sources.handbrake.version) + libdvdcss \(sources.libdvdcss.version)
