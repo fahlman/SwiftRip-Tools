@@ -121,6 +121,12 @@ struct PackageManifest: Decodable, Equatable {
         self = try readJSON(PackageManifest.self, from: file, "package manifest")
     }
 
+    /// True if the package's name gives these sources' versions, whatever minimum macOS it was
+    /// built for. A package from before the macOS 27 minimum has no -macos- part in its name.
+    func isPackage(of sources: ToolSources) -> Bool {
+        version == sources.release.versions || version.hasPrefix("\(sources.release.versions)-macos-")
+    }
+
     func write(to file: URL) throws {
         // As for the sources: the layout people read, and nothing that JSON escapes.
         try ToolScripts.write("""
