@@ -141,8 +141,8 @@ struct Publisher {
                     Nothing was published.
                     """)
             }
-            _ = try context.taggedSource(tool, WantedSource(version: sources[tool].version, commit: sources[tool].commit))
         }
+        try context.requireSourceTags(of: sources)
         try requireFile(update.package, "prepared package")
         try requireLibraryList(update.libraryList, for: sources.handbrake)
         let found = try PackageManifest(contentsOf: update.manifest)
