@@ -23,7 +23,8 @@ extension Context {
         say("SwiftRip was told about release \(name).")
     }
 
-    /// Everything in the message comes from the commit the release is tagged at.
+    /// Everything in the message comes from the commit the release is tagged at, the package's
+    /// name too: these scripts would name a package after today's minimum macOS.
     private func updateNotice(of name: String) throws -> UpdateNotice {
         // GitHub finds no draft at this address.
         guard (try? capture("gh", ["api", "repos/\(Settings.repository)/releases/tags/\(name)", "--jq", ".draft"])) == "false",
@@ -31,15 +32,19 @@ extension Context {
             throw ScriptError("Could not confirm that release \(name) is published.")
         }
         _ = try sourceGit(["fetch", "--quiet", "--no-tags", "origin", "refs/tags/\(name)"])
-        let sources = try withTemporaryFolder { folder in
-            let file = folder.appending(path: "sources.json")
-            try write(capture("git", ["show", "\(revision):Manifest/sources.json"]), to: file)
-            return try ToolSources(contentsOf: file)
+        let (manifest, sources) = try withTemporaryFolder { folder in
+            let manifestFile = folder.appending(path: "swiftrip-tools.json"), sourcesFile = folder.appending(path: "sources.json")
+            try write(capture("git", ["show", "\(revision):Manifest/swiftrip-tools.json"]), to: manifestFile)
+            try write(capture("git", ["show", "\(revision):Manifest/sources.json"]), to: sourcesFile)
+            return (try PackageManifest(contentsOf: manifestFile), try ToolSources(contentsOf: sourcesFile))
         }
-        guard sources.release.name == name else {
-            throw ScriptError("Release \(name) is tagged at a commit that pins \(sources.release.name).")
+        guard manifest.version == name else {
+            throw ScriptError("Release \(name) is tagged at a commit whose manifest names \(manifest.version).")
         }
-        return UpdateNotice(sources, revision: revision)
+        guard manifest.isPackage(of: sources) else {
+            throw ScriptError("Release \(name) is tagged at a commit that pins the sources of \(sources.release.versions).")
+        }
+        return UpdateNotice(manifest, sources, revision: revision)
     }
 }
 
@@ -61,10 +66,10 @@ private struct UpdateNotice: Encodable {
     var eventType = "swiftrip-tools-updated"
     var clientPayload: Payload
 
-    init(_ sources: ToolSources, revision: String) {
+    init(_ manifest: PackageManifest, _ sources: ToolSources, revision: String) {
         clientPayload = Payload(
             toolsRepository: Settings.repository, toolsRevision: revision,
-            packageVersion: sources.release.name, toolsReleaseTag: sources.release.name,
+            packageVersion: manifest.version, toolsReleaseTag: manifest.version,
             handbrakeVersion: sources.handbrake.version.description,
             handbrakeSourceTag: Release.sourceTag(.handbrake, sources.handbrake.version),
             handbrakeSourceCommit: sources.handbrake.commit,

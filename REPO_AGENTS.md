@@ -82,16 +82,18 @@ options. A command written wrongly does nothing and exits with 64.
   source validation.
 - `check-updates` compares the pins with the newest upstream releases.
 - `prepare` builds and packages a candidate, and writes it with its manifest, release
-  notes, library list and source pins to `PreparedToolUpdate/`.
+  notes, library list and source pins to `PreparedToolUpdate/`. It stops if a source tag
+  doesn't name the commit given, or the pinned one.
 - `check-release` stops unless a release of the given versions could be published from
   this checkout. It changes nothing.
 - `publish` publishes the package in that folder, and builds nothing. It is the only
   code that makes a release: the automatic update runs it too. It writes the pins and
   the release's notes itself. Only the package, and the list of the libraries in it,
-  come from the folder. It stops if the release or its tag exists. It also stops unless
-  the folder was prepared from this checkout's commit, which must be the latest `main`,
-  and unless its pins are what the source tags name. See Releases before running it,
-  `sync-sources` or `notify-swiftrip`.
+  come from the folder. It is given the source commits that `sync-sources` printed. It
+  stops if the release or its tag exists. It also stops unless the folder was prepared from
+  this checkout's commit, which must be the latest `main`, and from those source commits,
+  which the source tags must still name. See Releases before running it, `sync-sources` or
+  `notify-swiftrip`.
 - `swift test --package-path Scripts` tests all of the above, and
   `Scripts/select-xcode.zsh`. The real commands run in throwaway copies of this
   repository, with fakes and local repositories in place of everything remote and
@@ -168,8 +170,9 @@ command here asks for every check on every commit.
 - `Upstream Updates` runs the steps of an automatic update as jobs on separate runners,
   each with only the access it needs. The jobs that tag and publish don't build the
   tools, and publishing takes only the package and the list of the libraries in it from
-  the build. The tests read that workflow and run its commands with the settings it
-  gives each. Keep every value it passes to a command in `env:`.
+  the build. The job that tags the sources gives the other two the commits, and they use no
+  others. The tests read that workflow and run its commands with the settings it gives each.
+  Keep every value it passes to a command in `env:`.
 - Packages used: none. The upstream sources are the pinned tags of the
   SwiftRip-HandBrake and SwiftRip-libdvdcss repositories.
 

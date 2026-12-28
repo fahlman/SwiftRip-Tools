@@ -81,7 +81,8 @@ struct RepositoryTests {
     @Test(arguments: [
         [], ["unknown"], ["fetch", "--arch", "arm64"], ["build", "--only", "ffmpeg"], ["prepare", "--output-dir"], ["prepare", "extra"],
         ["prepare", "--handbrake-version", "$(id)"], ["sync-sources", "--handbrake-version", "1.2", "--dry-run"],
-        ["check-release", "--handbrake-version", "1.2"], ["publish"], ["bootstrap", "--force", "--force"],
+        ["check-release", "--handbrake-version", "1.2"], ["prepare", "--libdvdcss-commit", "9de0528e"],
+        ["publish"], ["publish", "--handbrake-version", "1.2", "--libdvdcss-version", "1.2"], ["bootstrap", "--force", "--force"],
     ])
     func `a command written wrongly does nothing`(arguments: [String]) throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "swiftrip-tools-usage-\(UUID().uuidString)")

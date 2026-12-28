@@ -110,9 +110,17 @@ final class Sandbox {
     /// sync-sources reads.
     @discardableResult
     func update(_ command: String, in directory: URL? = nil) throws -> Outcome {
-        try run([command, "--handbrake-version", "99.0.0", "--libdvdcss-version", "9.9.9"], in: directory) {
+        // Publishing also needs the commits, which sync-sources printed.
+        let options = try command == "publish" ? sourceOptions() : ["--handbrake-version", "99.0.0", "--libdvdcss-version", "9.9.9"]
+        return try run([command] + options, in: directory) {
             $0.environment["SWIFTRIP_AUTOMATION_TOKEN"] = "automation-token"
         }
+    }
+
+    /// The options that name the new versions, and the commits that their source tags name now.
+    func sourceOptions() throws -> [String] {
+        try ["--handbrake-version", "99.0.0", "--handbrake-commit", sourceTag(.handbrake),
+             "--libdvdcss-version", "9.9.9", "--libdvdcss-commit", sourceTag(.libdvdcss)]
     }
 
     /// Makes both source tags.
@@ -155,15 +163,28 @@ final class Sandbox {
         return checkout
     }
 
+    /// Adds a release that is already public, as an earlier run would have left it.
+    func addPublishedRelease(_ name: String) throws {
+        for (file, contents) in [("tag", name), ("draft", "false"), ("assets", "")] {
+            try place(contents, at: fake.appending(path: "releases/100/\(file)"))
+        }
+    }
+
     func turnOn(_ fault: String) throws { try place("", at: fake.appending(path: fault)) }
     func turnOff(_ fault: String) throws { try FileManager.default.removeItem(at: fake.appending(path: fault)) }
 
     func head() throws -> String { try git("rev-parse", "main", in: origin) }
-    /// The commit the release's tag names, or nothing if there is no tag.
-    func releaseTag() throws -> String { try git("for-each-ref", "--format=%(objectname)", "refs/tags/\(release)", in: origin) }
-    func sourceTag(_ tool: Tool) throws -> String {
-        let version = tool == .handbrake ? "99.0.0" : "9.9.9"
-        return try git("for-each-ref", "--format=%(objectname)", "refs/tags/swiftrip-\(tool.name.lowercased())-\(version)", in: swiftRip(tool))
+    /// The commit a release's tag names, or nothing if there is no tag.
+    func releaseTag(_ name: String = release) throws -> String {
+        try git("for-each-ref", "--format=%(objectname)", "refs/tags/\(name)", in: origin)
+    }
+    private func sourceRef(_ tool: Tool) -> String { "refs/tags/swiftrip-\(tool.name.lowercased())-\(tool == .handbrake ? "99.0.0" : "9.9.9")" }
+    func sourceTag(_ tool: Tool) throws -> String { try git("for-each-ref", "--format=%(objectname)", sourceRef(tool), in: swiftRip(tool)) }
+    /// Points a source tag at another commit, with the same files and parent.
+    func moveSourceTag(_ tool: Tool) throws {
+        let tag = try sourceTag(tool), repository = swiftRip(tool)
+        let other = try git("commit-tree", "\(tag)^{tree}", "-p", "\(tag)^", "-m", "Moved", in: repository)
+        try git("update-ref", sourceRef(tool), other, in: repository)
     }
     func file(_ path: String, at revision: String) throws -> String { try git("show", "\(revision):\(path)", in: origin) }
 

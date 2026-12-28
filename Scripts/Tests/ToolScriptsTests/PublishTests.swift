@@ -47,12 +47,12 @@ struct PublishTests {
     }
 
     /// SwiftRip was sent the whole notice for the tagged commit. Its workflow reads these names.
-    func expectNotice(_ location: SourceLocation = #_sourceLocation) throws {
+    func expectNotice(of name: String = release, _ location: SourceLocation = #_sourceLocation) throws {
         let notice = try #require(JSONSerialization.jsonObject(with: Data(sandbox.recorded("dispatch.json").utf8)) as? [String: Any], sourceLocation: location)
         #expect(notice["event_type"] as? String == "swiftrip-tools-updated", sourceLocation: location)
         #expect(try notice["client_payload"] as? [String: String] == [
-            "tools_repository": "fahlman/SwiftRip-Tools", "tools_revision": sandbox.releaseTag(),
-            "package_version": release, "tools_release_tag": release,
+            "tools_repository": "fahlman/SwiftRip-Tools", "tools_revision": sandbox.releaseTag(name),
+            "package_version": name, "tools_release_tag": name,
             "handbrake_version": "99.0.0", "handbrake_source_tag": "swiftrip-handbrake-99.0.0",
             "handbrake_source_commit": sandbox.sourceTag(.handbrake),
             "libdvdcss_version": "9.9.9", "libdvdcss_source_tag": "swiftrip-libdvdcss-9.9.9",
@@ -197,6 +197,28 @@ struct PublishTests {
         #expect(try sandbox.file("LIBRARY_LICENSES.md", at: sandbox.releaseTag()).contains("Stand-in terms"))
         let checksum = try #require(manifest.firstMatch(of: #/"sha256": "([0-9a-f]{64})"/#)?.1)
         #expect(sandbox.recorded("log").contains("SHA-256: `\(checksum)`") && !sandbox.recorded("log").contains("Added by hand"))
+    }
+
+    @Test(arguments: Tool.allCases, ["build", "publish"])
+    func `a source tag that moves during an update stops it`(tool: Tool, job: String) throws {
+        let result = try sandbox.updateAutomatically(beforeJob: { if $0 == job { try sandbox.moveSourceTag(tool) } })
+        try expectStopped(result)
+        #expect(result.output.contains("\(tool.name) source tag") && result.output.contains("does not name the expected commit"), "\(result)")
+        #expect(try sandbox.isBuilt == (job == "publish") && sandbox.draft().isEmpty && sandbox.releaseTag().isEmpty)
+    }
+
+    @Test(arguments: Tool.allCases)
+    func `a package built from other sources is not published`(tool: Tool) throws {
+        try sandbox.makeSourceTags()
+        let sources = try sandbox.sourceOptions()
+        // The package and the tag agree, but not with the sources to publish.
+        try sandbox.moveSourceTag(tool)
+        let prepared = try sandbox.update("prepare")
+        #expect(prepared.succeeded, "\(prepared)")
+        let result = try sandbox.run(["publish"] + sources)
+        try expectStopped(result)
+        #expect(result.output.contains("The folder's \(tool.name) was built from"), "\(result)")
+        #expect(try sandbox.draft().isEmpty && sandbox.releaseTag().isEmpty)
     }
 
     @Test func `a commit that takes the pins with something else is not published`() throws {
@@ -355,6 +377,39 @@ struct PublishTests {
         let again = try sandbox.run("notify-swiftrip", "--release", release, in: sandbox.freshCheckout())
         #expect(again.succeeded, "\(again)")
         try expectNotice()
+    }
+
+    /// Tags a commit that holds these pins and this package's name, and makes the tag a
+    /// published release.
+    func publishEarlier(_ name: String, holding packageVersion: String) throws {
+        let manifest = sandbox.work.appending(path: "Manifest/swiftrip-tools.json")
+        try place(text(of: manifest).replacing(/"version": "[^"]*"/, with: "\"version\": \"\(packageVersion)\""), at: manifest)
+        try commitAll("Release \(name)", in: sandbox.work)
+        try git("push", "--quiet", "origin", "HEAD:refs/tags/\(name)", in: sandbox.work)
+        try sandbox.addPublishedRelease(name)
+    }
+
+    @Test func `a release for an earlier minimum macOS can be announced again`() throws {
+        try sandbox.makeSourceTags()
+        try sandbox.pin()
+        let earlier = "handbrake-99.0.0-libdvdcss-9.9.9-macos-26.0"
+        try publishEarlier(earlier, holding: earlier)
+        let result = try sandbox.run("notify-swiftrip", "--release", earlier, in: sandbox.freshCheckout())
+        #expect(result.succeeded, "\(result)")
+        try expectNotice(of: earlier)
+    }
+
+    @Test(arguments: ["the manifest", "the source pins"])
+    func `a release is not announced unless its tagged commit is about it`(wrong: String) throws {
+        // Without new pins, the commit still has this repository's own.
+        if wrong == "the manifest" {
+            try sandbox.makeSourceTags()
+            try sandbox.pin()
+        }
+        try publishEarlier(release, holding: wrong == "the manifest" ? "handbrake-99.0.0-libdvdcss-9.9.9-macos-26.0" : release)
+        let result = try sandbox.run("notify-swiftrip", "--release", release, in: sandbox.freshCheckout())
+        #expect(!result.succeeded && !sandbox.isSwiftRipNotified, "\(result)")
+        #expect(result.output.contains(wrong == "the manifest" ? "whose manifest names" : "that pins the sources of"), "\(result)")
     }
 
     @Test func `SwiftRip is never told about a release that is not public`() throws {

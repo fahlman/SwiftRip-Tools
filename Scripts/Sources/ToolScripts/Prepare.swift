@@ -15,7 +15,8 @@ struct PreparedUpdate {
     var toolsRevision: URL { folder.appending(path: "tools-revision.txt") }
 }
 
-/// A version to prepare. The commit is nil if nothing pins it yet.
+/// A version to prepare, and the commit its source tag must name. The commit is nil if
+/// nothing says yet which one that is.
 struct WantedSource {
     var version: ReleaseVersion
     var commit: String?
@@ -73,8 +74,8 @@ extension Context {
         return update
     }
 
-    /// The commit that a version's SwiftRip source tag names, which must be the pinned one if
-    /// that version is pinned.
+    /// The commit that a version's SwiftRip source tag names, which must be the wanted one if
+    /// that is known. A tag that has moved is an error.
     func taggedSource(_ tool: Tool, _ wanted: WantedSource) throws -> PinnedSource {
         let tag = Release.sourceTag(tool, wanted.version)
         let tagged: String?
@@ -86,8 +87,8 @@ extension Context {
         guard let found = tagged else {
             throw ScriptError("The \(tool.name) source tag does not exist: \(tag)\nMake it with sync-sources before preparing.")
         }
-        if let pinned = wanted.commit, pinned != found {
-            throw ScriptError("\(tool.name) source tag \(tag) does not match the pinned commit.\nPinned: \(pinned)\nTag:    \(found)")
+        if let expected = wanted.commit, expected != found {
+            throw ScriptError("\(tool.name) source tag \(tag) does not name the expected commit.\nExpected: \(expected)\nTag:      \(found)")
         }
         say("\(tool.name) \(wanted.version): \(tag) at \(found)")
         return PinnedSource(version: wanted.version, commit: found)

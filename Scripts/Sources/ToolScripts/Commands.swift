@@ -21,10 +21,12 @@ private let usage = """
           Checks this repository's files. It builds nothing.
       check-updates
           Compares the pinned versions with the newest upstream releases.
-      prepare [--handbrake-version VERSION] [--libdvdcss-version VERSION] [--output-dir PATH]
+      prepare [--handbrake-version VERSION] [--handbrake-commit COMMIT]
+              [--libdvdcss-version VERSION] [--libdvdcss-commit COMMIT] [--output-dir PATH]
           Builds and packages an update, by default of the pinned versions, and writes it with
           its manifest, source pins, library list and release notes to PreparedToolUpdate,
-          which each run replaces. Any other folder given must not exist yet. Publishes nothing.
+          which each run replaces. Any other folder given must not exist yet. Stops if a source
+          tag does not name the commit given, or the pinned one. Publishes nothing.
       check-release --handbrake-version VERSION --libdvdcss-version VERSION
           Stops unless a release of these versions could be published from this checkout: it
           must be the latest main, with no such release, draft or tag, and releases must need
@@ -36,12 +38,15 @@ private let usage = """
           Makes the SwiftRip source tags for these upstream versions and pushes them, with the
           token in SWIFTRIP_AUTOMATION_TOKEN. An existing tag is never moved, and one that does
           not match upstream's release is an error. HandBrake's release must be signed. With
-          --dry-run, pushes nothing.
-      publish --handbrake-version VERSION --libdvdcss-version VERSION [--prepared-dir PATH]
+          --dry-run, pushes nothing. Prints the commit that each tag names.
+      publish --handbrake-version VERSION --handbrake-commit COMMIT
+              --libdvdcss-version VERSION --libdvdcss-commit COMMIT [--prepared-dir PATH]
           Publishes these versions' package from a prepared folder, by default
-          PreparedToolUpdate, and builds nothing. This must be a clean checkout of the latest
-          main, which the folder was prepared from. Commits the pins, publishes the package as
-          a release tagged at that commit, then pushes the pins. Does not notify SwiftRip.
+          PreparedToolUpdate, and builds nothing. The commits are the ones sync-sources
+          printed. The package must have been built from them, and the source tags must still
+          name them. This must be a clean checkout of the latest main, which the folder was
+          prepared from. Commits the pins, publishes the package as a release tagged at that
+          commit, then pushes the pins. Does not notify SwiftRip.
       notify-swiftrip --release NAME
           Tells SwiftRip about a published release, which starts a release of SwiftRip.
 
@@ -102,17 +107,18 @@ private func perform(_ command: String, _ options: Options, in context: Context)
         try options.allowOnly()
         try context.checkUpstreamUpdates()
     case "prepare":
-        try options.allowOnly("--handbrake-version", "--libdvdcss-version", "--output-dir")
+        try options.allowOnly("--handbrake-version", "--handbrake-commit", "--libdvdcss-version", "--libdvdcss-commit", "--output-dir")
         let pinned = try context.pinnedSources()
-        func wanted(_ option: String, _ pinned: PinnedSource) throws -> WantedSource {
-            // A version that is not the pinned one has no pinned commit to compare with its tag.
-            guard let version = try options.version(option), version.description != pinned.version.description else {
-                return WantedSource(version: pinned.version, commit: pinned.commit)
+        func wanted(_ tool: Tool) throws -> WantedSource {
+            let version = try options.version(of: tool) ?? pinned[tool].version, commit = try options.commit(of: tool)
+            // A version that is not the pinned one has no pinned commit to compare with.
+            guard version.description == pinned[tool].version.description else { return WantedSource(version: version, commit: commit) }
+            if let commit, commit != pinned[tool].commit {
+                throw ScriptError("\(tool.name) \(version) is pinned at \(pinned[tool].commit), not at \(commit).")
             }
-            return WantedSource(version: version, commit: nil)
+            return WantedSource(version: version, commit: pinned[tool].commit)
         }
-        try context.prepareUpdate(handbrake: wanted("--handbrake-version", pinned.handbrake),
-                                  libdvdcss: wanted("--libdvdcss-version", pinned.libdvdcss),
+        try context.prepareUpdate(handbrake: wanted(.handbrake), libdvdcss: wanted(.libdvdcss),
                                   in: options.value("--output-dir").map(context.folder))
     case "sync-sources":
         try options.allowOnly("--handbrake-version", "--libdvdcss-version", "--dry-run")
@@ -125,9 +131,10 @@ private func perform(_ command: String, _ options: Options, in context: Context)
         try options.allowOnly("--handbrake-version", "--libdvdcss-version")
         try Publisher(options.requiredRelease(), in: context).requirePublishable()
     case "publish":
-        try options.allowOnly("--handbrake-version", "--libdvdcss-version", "--prepared-dir")
-        var publisher = try Publisher(options.requiredRelease(), in: context)
-        try publisher.publish(preparedIn: options.value("--prepared-dir").map(context.folder) ?? context.preparedFolder)
+        try options.allowOnly("--handbrake-version", "--handbrake-commit", "--libdvdcss-version", "--libdvdcss-commit", "--prepared-dir")
+        let sources = try options.requiredSources()
+        var publisher = Publisher(sources.release, in: context)
+        try publisher.publish(sources, preparedIn: options.value("--prepared-dir").map(context.folder) ?? context.preparedFolder)
     case "notify-swiftrip":
         try options.allowOnly("--release")
         guard let name = options.value("--release") else { throw UsageError(description: "--release is needed.") }
@@ -182,7 +189,8 @@ private struct Options {
     func has(_ name: String) -> Bool { given[name] != nil }
     func value(_ name: String) -> String? { given[name] }
 
-    func version(_ name: String) throws -> ReleaseVersion? {
+    func version(of tool: Tool) throws -> ReleaseVersion? {
+        let name = Self.name("version", of: tool)
         guard let text = given[name] else { return nil }
         guard let version = ReleaseVersion(String(text.trimmingPrefix("v"))) else {
             throw UsageError(description: "\(name) needs a release's version, such as 1.11.2, not \"\(text)\".")
@@ -190,12 +198,35 @@ private struct Options {
         return version
     }
 
+    func commit(of tool: Tool) throws -> String? {
+        let name = Self.name("commit", of: tool)
+        guard let text = given[name] else { return nil }
+        guard PinnedSource.isCommit(text) else {
+            throw UsageError(description: "\(name) needs a commit's full ID, not \"\(text)\".")
+        }
+        return text
+    }
+
     /// The release named by both tools' versions.
     func requiredRelease() throws -> Release {
-        func version(_ name: String) throws -> ReleaseVersion {
-            guard let version = try self.version(name) else { throw UsageError(description: "\(name) is needed.") }
-            return version
-        }
-        return Release(handbrake: try version("--handbrake-version"), libdvdcss: try version("--libdvdcss-version"))
+        Release(handbrake: try requiredVersion(of: .handbrake), libdvdcss: try requiredVersion(of: .libdvdcss))
     }
+
+    /// The sources named by both tools' versions and commits.
+    func requiredSources() throws -> ToolSources {
+        ToolSources(handbrake: try requiredSource(of: .handbrake), libdvdcss: try requiredSource(of: .libdvdcss))
+    }
+
+    private func requiredVersion(of tool: Tool) throws -> ReleaseVersion {
+        guard let version = try self.version(of: tool) else { throw UsageError(description: "\(Self.name("version", of: tool)) is needed.") }
+        return version
+    }
+
+    private func requiredSource(of tool: Tool) throws -> PinnedSource {
+        let version = try requiredVersion(of: tool)
+        guard let commit = try self.commit(of: tool) else { throw UsageError(description: "\(Self.name("commit", of: tool)) is needed.") }
+        return PinnedSource(version: version, commit: commit)
+    }
+
+    private static func name(_ value: String, of tool: Tool) -> String { "--\(tool.name.lowercased())-\(value)" }
 }

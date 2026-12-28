@@ -111,12 +111,16 @@ Package and release names follow `handbrake-<version>-libdvdcss-<version>-macos-
 Every release is published the same way, by hand or by the automatic update. The `prepare` command builds and packages the tools, and writes the package, its manifest, its source pins, its library list and its release notes to `PreparedToolUpdate/`. From the same commit, which must be the latest `main`, this publishes the package in that folder with GitHub CLI:
 
 ```sh
-swift run --package-path Scripts swiftrip-tools publish --handbrake-version <version> --libdvdcss-version <version>
+swift run --package-path Scripts swiftrip-tools publish \
+  --handbrake-version <version> --handbrake-commit <commit> \
+  --libdvdcss-version <version> --libdvdcss-commit <commit>
 ```
+
+The commits are the ones that `sync-sources` printed when it made or checked the source tags. The package must have been built from them, and the tags must still name them.
 
 It builds nothing. It commits the new pins, publishes the release tagged at that commit, checks it, and then pushes the pins. It stops if the release or its tag already exists. Only the automatic update then notifies SwiftRip. If that fails, it prints the command that sends the notice again.
 
-The automatic update runs these commands as separate jobs, each on its own runner: one tags the sources, one builds the package, and one publishes it. The job that builds has no access to anything that can publish.
+The automatic update runs these commands as separate jobs, each on its own runner: one tags the sources, one builds the package, and one publishes it. The first gives the other two the commits to use. The job that builds has no access to anything that can publish.
 
 ## Source and licenses
 
