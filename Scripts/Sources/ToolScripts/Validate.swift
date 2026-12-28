@@ -25,10 +25,9 @@ extension Context {
         guard manifest.url.hasPrefix(Release.addressPrefix) else {
             throw ScriptError("The manifest URL must point at \(Settings.repository) release assets: \(manifest.url)")
         }
-        // A package from before the macOS 27 minimum has no -macos- part in its version.
-        let sources = try pinnedSources(), pinned = sources.release.versions
-        guard manifest.version == pinned || manifest.version.hasPrefix("\(pinned)-macos-") else {
-            throw ScriptError("The manifest names package \(manifest.version), but the source pins are \(pinned).")
+        let sources = try pinnedSources()
+        guard manifest.isPackage(of: sources) else {
+            throw ScriptError("The manifest names package \(manifest.version), but the source pins are \(sources.release.versions).")
         }
         say("Checking the library list...")
         try requireLibraryList(libraryListFile, for: sources.handbrake)

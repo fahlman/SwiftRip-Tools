@@ -142,12 +142,21 @@ final class Sandbox {
         return checkout
     }
 
+    /// Adds a release that is already public, as an earlier run would have left it.
+    func addPublishedRelease(_ name: String) throws {
+        for (file, contents) in [("tag", name), ("draft", "false"), ("assets", "")] {
+            try place(contents, at: fake.appending(path: "releases/100/\(file)"))
+        }
+    }
+
     func turnOn(_ fault: String) throws { try place("", at: fake.appending(path: fault)) }
     func turnOff(_ fault: String) throws { try FileManager.default.removeItem(at: fake.appending(path: fault)) }
 
     func head() throws -> String { try git("rev-parse", "main", in: origin) }
-    /// The commit the release's tag names, or nothing if there is no tag.
-    func releaseTag() throws -> String { try git("for-each-ref", "--format=%(objectname)", "refs/tags/\(release)", in: origin) }
+    /// The commit a release's tag names, or nothing if there is no tag.
+    func releaseTag(_ name: String = release) throws -> String {
+        try git("for-each-ref", "--format=%(objectname)", "refs/tags/\(name)", in: origin)
+    }
     func sourceTag(_ tool: Tool) throws -> String {
         let version = tool == .handbrake ? "99.0.0" : "9.9.9"
         return try git("for-each-ref", "--format=%(objectname)", "refs/tags/swiftrip-\(tool.name.lowercased())-\(version)", in: swiftRip(tool))
