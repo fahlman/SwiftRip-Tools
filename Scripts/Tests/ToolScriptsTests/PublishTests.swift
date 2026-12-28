@@ -399,17 +399,17 @@ struct PublishTests {
         try expectNotice(of: earlier)
     }
 
-    @Test(arguments: ["the manifest", "the source pins"])
-    func `a release is not announced unless its tagged commit is about it`(wrong: String) throws {
-        // Without new pins, the commit still has this repository's own.
-        if wrong == "the manifest" {
-            try sandbox.makeSourceTags()
-            try sandbox.pin()
+    @Test(arguments: ["whose manifest names", "that pins the sources of", "does not name the expected commit"])
+    func `a release is not announced unless its tagged commit and the source tags are about it`(report: String) throws {
+        try sandbox.makeSourceTags()
+        switch report {
+        case "that pins the sources of": break // The commit still has this repository's own pins.
+        case "does not name the expected commit": try sandbox.pin(libdvdcss: String(repeating: "1", count: 40))
+        default: try sandbox.pin()
         }
-        try publishEarlier(release, holding: wrong == "the manifest" ? "handbrake-99.0.0-libdvdcss-9.9.9-macos-26.0" : release)
+        try publishEarlier(release, holding: report == "whose manifest names" ? "handbrake-99.0.0-libdvdcss-9.9.9-macos-26.0" : release)
         let result = try sandbox.run("notify-swiftrip", "--release", release, in: sandbox.freshCheckout())
-        #expect(!result.succeeded && !sandbox.isSwiftRipNotified, "\(result)")
-        #expect(result.output.contains(wrong == "the manifest" ? "whose manifest names" : "that pins the sources of"), "\(result)")
+        #expect(!result.succeeded && !sandbox.isSwiftRipNotified && result.output.contains(report), "\(result)")
     }
 
     @Test func `SwiftRip is never told about a release that is not public`() throws {

@@ -76,7 +76,7 @@ extension Context {
 
     /// The commit that a version's SwiftRip source tag names, which must be the wanted one if
     /// that is known. A tag that has moved is an error.
-    func taggedSource(_ tool: Tool, _ wanted: WantedSource) throws -> PinnedSource {
+    private func taggedSource(_ tool: Tool, _ wanted: WantedSource) throws -> PinnedSource {
         let tag = Release.sourceTag(tool, wanted.version)
         let tagged: String?
         do {
@@ -92,6 +92,13 @@ extension Context {
         }
         say("\(tool.name) \(wanted.version): \(tag) at \(found)")
         return PinnedSource(version: wanted.version, commit: found)
+    }
+
+    /// Stops unless each of these sources is still what its SwiftRip source tag names.
+    func requireSourceTags(of sources: ToolSources) throws {
+        for tool in Tool.allCases {
+            _ = try taggedSource(tool, WantedSource(version: sources[tool].version, commit: sources[tool].commit))
+        }
     }
 
     func releaseNotes(for sources: ToolSources, _ manifest: PackageManifest) -> String {

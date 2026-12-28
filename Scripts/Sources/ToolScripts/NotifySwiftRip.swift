@@ -44,6 +44,7 @@ extension Context {
         guard manifest.isPackage(of: sources) else {
             throw ScriptError("Release \(name) is tagged at a commit that pins the sources of \(sources.release.versions).")
         }
+        try requireSourceTags(of: sources)
         return UpdateNotice(manifest, sources, revision: revision)
     }
 }
