@@ -236,6 +236,30 @@ struct PublishTests {
         #expect(try sandbox.uploads == 0 && sandbox.draft().isEmpty && sandbox.releaseTag().isEmpty)
     }
 
+    @Test(arguments: ["Manifest/swiftrip-tools.json", "Manifest/sources.json", "LIBRARY_LICENSES.md"])
+    func `a pin that is staged while publishing stays staged, and nothing is published`(pin: String) throws {
+        try place(pin, at: sandbox.fake.appending(path: "stage-during-checks"))
+        let result = try sandbox.updateByHand()
+        try expectStopped(result)
+        #expect(sandbox.isBuilt && result.output.contains("Nothing was published"), "\(result)")
+        #expect(try git("show", ":\(pin)", in: sandbox.work) == "Meanwhile")
+        #expect(try git("diff", "--cached", "--name-only", head, in: sandbox.work) == pin)
+        #expect(try git("rev-parse", "HEAD", in: sandbox.work) == head, "no commit is left in the checkout")
+        #expect(try sandbox.uploads == 0 && sandbox.draft().isEmpty && sandbox.releaseTag().isEmpty)
+    }
+
+    @Test func `anything else that is staged while publishing stays staged, and out of the release`() throws {
+        try place("README.md", at: sandbox.fake.appending(path: "stage-during-checks"))
+        let result = try sandbox.updateByHand()
+        #expect(result.succeeded, "\(result)")
+        let tagged = try sandbox.releaseTag()
+        #expect(try git("show", ":README.md", in: sandbox.work) == "Meanwhile")
+        #expect(try git("diff", "--cached", "--name-only", tagged, in: sandbox.work) == "README.md")
+        #expect(try git("rev-parse", "HEAD", in: sandbox.work) == tagged)
+        #expect(try git("diff", "--name-only", head, tagged, in: sandbox.origin)
+                == "LIBRARY_LICENSES.md\nManifest/sources.json\nManifest/swiftrip-tools.json")
+    }
+
     @Test func `a longer ref that ends like the branch or tag is not mistaken for it`() throws {
         let other = try git("commit-tree", "main^{tree}", "-m", "Other", in: sandbox.origin)
         // Git lists these first.

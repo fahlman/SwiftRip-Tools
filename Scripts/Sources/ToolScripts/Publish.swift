@@ -64,11 +64,7 @@ struct Publisher {
                 "commit-tree", pinned, "-p", start, "-m", "Update HandBrake \(release.handbrake) and libdvdcss \(release.libdvdcss)",
             ])
         }
-        // This moves the checkout to that commit, and fails if anything else has moved it.
-        guard (try? git("update-ref", "HEAD", revision, start)) != nil else {
-            throw ScriptError("Another commit was made in this checkout meanwhile. Nothing was published.")
-        }
-        try context.run("git", ["update-index", "--"] + pins)
+        try context.moveCheckout(from: start, to: revision)
 
         context.say("Creating a draft of release \(release.name)...")
         guard let created = try? api("--method", "POST", releases, "-f", "tag_name=\(release.name)", "-f", "name=\(release.name)",
