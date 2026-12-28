@@ -70,13 +70,13 @@ struct PrepareTests {
         }
     }
 
-    @Test(arguments: Tool.allCases, ["does not match the pinned commit", "source tag does not exist", "Could not look up the"])
+    @Test(arguments: Tool.allCases, ["does not name the expected commit", "source tag does not exist", "Could not look up the"])
     func `preparing stops at a source tag it cannot trust`(tool: Tool, report: String) throws {
         try sandbox.pin()
         let nowhere = sandbox.root.appending(path: "nowhere").path
         var change: (inout Context) -> Void = { _ in }
         switch report {
-        case "does not match the pinned commit":
+        case "does not name the expected commit":
             let wrong = String(repeating: "1", count: 40)
             try tool == .handbrake ? sandbox.pin(handbrake: wrong) : sandbox.pin(libdvdcss: wrong)
         case "source tag does not exist":
@@ -87,11 +87,23 @@ struct PrepareTests {
         }
         let result = try prepare(changing: change)
         #expect(!result.succeeded && !sandbox.isBuilt, "\(result)")
-        for other in ["does not match the pinned commit", "source tag does not exist", "Could not look up the"] {
+        for other in ["does not name the expected commit", "source tag does not exist", "Could not look up the"] {
             #expect(result.output.contains(other) == (other == report), "\(result)")
         }
         #expect(result.output.contains("\(tool.name) source tag"), "\(result)")
         #expect(!isPresent(sandbox.work.appending(path: "PreparedToolUpdate")))
+    }
+
+    @Test(arguments: Tool.allCases)
+    func `a pinned version is prepared only from its pinned commit`(tool: Tool) throws {
+        try sandbox.pin()
+        let option = "--\(tool.name.lowercased())-commit"
+        let same = try sandbox.run("prepare", option, sandbox.sourceTag(tool))
+        #expect(same.succeeded, "\(same)")
+        let builds = sandbox.recorded("builds")
+        try sandbox.moveSourceTag(tool)
+        let moved = try sandbox.run("prepare", option, sandbox.sourceTag(tool))
+        #expect(!moved.succeeded && moved.output.contains("is pinned at") && sandbox.recorded("builds") == builds, "\(moved)")
     }
 
     @Test(arguments: Tool.allCases)

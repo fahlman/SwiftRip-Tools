@@ -6,7 +6,8 @@ extension Sandbox {
     /// Does what the Upstream Updates workflow does, by reading it. Every job starts from a new
     /// checkout of the commit the run started at, and runs this package's commands with just
     /// the settings and results that the workflow gives each. It stops at the first failure.
-    func updateAutomatically(adding settings: [String: String] = [:]) throws -> Outcome {
+    /// `beforeJob` is called with the name of each job, right before it starts.
+    func updateAutomatically(adding settings: [String: String] = [:], beforeJob: (String) throws -> Void = { _ in }) throws -> Outcome {
         let workflow = try text(of: repositoryRoot.appending(path: ".github/workflows/upstream-updates.yml"))
         let start = try head(), artifact = root.appending(path: "artifact-\(UUID().uuidString)")
         // What the workflow's expressions mean.
@@ -17,6 +18,7 @@ extension Sandbox {
         for job in jobs {
             let name = try #require(job.firstMatch(of: #/^  ([a-z-]+):/#)?.1)
             if let condition = job.firstMatch(of: #/\n    if: (needs\.\S+) == '(\w+)'/#), values[String(condition.1)] != String(condition.2) { continue }
+            try beforeJob(String(name))
             let checkout = try freshCheckout()
             try git("reset", "--quiet", "--hard", start, in: checkout)
             let folder = checkout.appending(path: "PreparedToolUpdate")

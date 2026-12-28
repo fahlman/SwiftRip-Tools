@@ -3,15 +3,18 @@ import Foundation
 extension Context {
     /// Makes sure that each SwiftRip source repository has the tag for this version. An
     /// existing tag is never moved, and must hold just what this would make. With no token, a
-    /// missing tag is made only here and not pushed.
+    /// missing tag is made only here and not pushed. Gives the workflow the commits the tags
+    /// name, for the steps that build and publish.
     func syncSources(handbrake: ReleaseVersion, libdvdcss: ReleaseVersion, pushingWith token: String?) throws {
         say("SwiftRip upstream source synchronization")
         try requireTools(["gh", "git"])
         try withTemporaryFolder { folder in
-            for (tool, version) in [(Tool.handbrake, handbrake), (.libdvdcss, libdvdcss)] {
+            func sourceCommit(_ tool: Tool, _ version: ReleaseVersion) throws -> String {
                 let commit = try ensureSourceTag(tool, version, in: folder.appending(path: tool.name), pushingWith: token)
                 say("\(tool.name) \(version): \(commit)")
+                return commit
             }
+            try tellWorkflow(["handbrake_commit": sourceCommit(.handbrake, handbrake), "libdvdcss_commit": sourceCommit(.libdvdcss, libdvdcss)])
         }
     }
 

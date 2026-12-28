@@ -30,12 +30,12 @@ struct Publisher {
     /// Commits the pins for the update's package, publishes it as a release tagged at that
     /// commit, then pushes the pins. Only the package, and the build's list of the libraries
     /// in it, come from the prepared folder. The rest of what is written about it is written
-    /// here, from sources that were checked again.
-    mutating func publish(preparedIn folder: URL) throws {
+    /// here, from this release's sources, which must be the ones the package was built from.
+    mutating func publish(_ sources: ToolSources, preparedIn folder: URL) throws {
         try context.requireTools(["gh", "git"])
         let start = try requireLatestBranch()
         let update = PreparedUpdate(folder: folder, release: release)
-        let (sources, manifest) = try check(update, preparedFrom: start)
+        let manifest = try check(update, builtFrom: sources, preparedFrom: start)
         try requireUnpublishedRelease()
         context.say("SwiftRip-Tools publish")
         context.say("Release: \(release.name)")
@@ -117,9 +117,10 @@ struct Publisher {
     // MARK: - Checks before anything changes
 
     /// The prepared folder must hold this release and agree with itself. It must also come from
-    /// the scripts in this checkout and from the commits its source tags name, which are what
-    /// the release offers as the package's source. Returns what to record about it.
-    private func check(_ update: PreparedUpdate, preparedFrom revision: String) throws -> (ToolSources, PackageManifest) {
+    /// the scripts in this checkout and from these sources. The source tags must still name
+    /// their commits, because that is where the release offers the package's source. Returns
+    /// what to record about the package.
+    private func check(_ update: PreparedUpdate, builtFrom sources: ToolSources, preparedFrom revision: String) throws -> PackageManifest {
         try requireFile(update.toolsRevision, "record of the commit the folder was prepared from")
         let prepared = try String(contentsOf: update.toolsRevision, encoding: .utf8).trimmingCharacters(in: .newlines)
         guard prepared == revision else {
@@ -129,11 +130,17 @@ struct Publisher {
                 Otherwise prepare it again from the latest \(Settings.branch).
                 """)
         }
-        let sources = try ToolSources(contentsOf: update.sources)
-        guard sources.release.name == release.name else {
-            throw ScriptError("The folder holds \(sources.release.name), not \(release.name). Nothing was published.")
+        let built = try ToolSources(contentsOf: update.sources)
+        guard built.release.name == release.name else {
+            throw ScriptError("The folder holds \(built.release.name), not \(release.name). Nothing was published.")
         }
         for tool in Tool.allCases {
+            guard built[tool].commit == sources[tool].commit else {
+                throw ScriptError("""
+                    The folder's \(tool.name) was built from \(built[tool].commit), not from \(sources[tool].commit).
+                    Nothing was published.
+                    """)
+            }
             _ = try context.taggedSource(tool, WantedSource(version: sources[tool].version, commit: sources[tool].commit))
         }
         try requireFile(update.package, "prepared package")
@@ -147,7 +154,7 @@ struct Publisher {
                 Found:    \(found)
                 """)
         }
-        return (sources, expected)
+        return expected
     }
 
     /// What this checkout holds becomes the release and then the branch, so it must be

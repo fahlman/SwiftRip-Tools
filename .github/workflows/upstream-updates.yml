@@ -72,6 +72,7 @@ jobs:
             --handbrake-version "$HANDBRAKE_VERSION" --libdvdcss-version "$LIBDVDCSS_VERSION"
 
       - name: Make the source tags
+        id: sources
         env:
           GH_TOKEN: ${{ github.token }}
           SWIFTRIP_AUTOMATION_TOKEN: ${{ secrets.SWIFTRIP_AUTOMATION_TOKEN }}
@@ -80,6 +81,11 @@ jobs:
         run: |
           swift run --package-path Scripts swiftrip-tools sync-sources \
             --handbrake-version "$HANDBRAKE_VERSION" --libdvdcss-version "$LIBDVDCSS_VERSION"
+
+    # The commits that the tags name. Building and publishing use exactly these.
+    outputs:
+      handbrake_commit: ${{ steps.sources.outputs.handbrake_commit }}
+      libdvdcss_commit: ${{ steps.sources.outputs.libdvdcss_commit }}
 
   build:
     name: Build Updated Tools
@@ -101,10 +107,13 @@ jobs:
       - name: Build and package the tools
         env:
           HANDBRAKE_VERSION: ${{ needs.check.outputs.latest_handbrake_version }}
+          HANDBRAKE_COMMIT: ${{ needs.tag-sources.outputs.handbrake_commit }}
           LIBDVDCSS_VERSION: ${{ needs.check.outputs.latest_libdvdcss_version }}
+          LIBDVDCSS_COMMIT: ${{ needs.tag-sources.outputs.libdvdcss_commit }}
         run: |
           swift run --package-path Scripts swiftrip-tools prepare \
-            --handbrake-version "$HANDBRAKE_VERSION" --libdvdcss-version "$LIBDVDCSS_VERSION"
+            --handbrake-version "$HANDBRAKE_VERSION" --handbrake-commit "$HANDBRAKE_COMMIT" \
+            --libdvdcss-version "$LIBDVDCSS_VERSION" --libdvdcss-commit "$LIBDVDCSS_COMMIT"
 
       - name: Write update summary
         run: cat PreparedToolUpdate/summary.md >> "$GITHUB_STEP_SUMMARY"
@@ -120,7 +129,7 @@ jobs:
   # failed job publishes the same package.
   publish:
     name: Publish Updated Tools
-    needs: [check, build]
+    needs: [check, tag-sources, build]
     runs-on: xcode-27
     timeout-minutes: 30
     permissions:
@@ -146,10 +155,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HANDBRAKE_VERSION: ${{ needs.check.outputs.latest_handbrake_version }}
+          HANDBRAKE_COMMIT: ${{ needs.tag-sources.outputs.handbrake_commit }}
           LIBDVDCSS_VERSION: ${{ needs.check.outputs.latest_libdvdcss_version }}
+          LIBDVDCSS_COMMIT: ${{ needs.tag-sources.outputs.libdvdcss_commit }}
         run: |
           swift run --package-path Scripts swiftrip-tools publish \
-            --handbrake-version "$HANDBRAKE_VERSION" --libdvdcss-version "$LIBDVDCSS_VERSION"
+            --handbrake-version "$HANDBRAKE_VERSION" --handbrake-commit "$HANDBRAKE_COMMIT" \
+            --libdvdcss-version "$LIBDVDCSS_VERSION" --libdvdcss-commit "$LIBDVDCSS_COMMIT"
 
       - name: Tell SwiftRip
         env:

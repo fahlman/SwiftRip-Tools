@@ -174,6 +174,28 @@ struct PublishTests {
         #expect(sandbox.recorded("log").contains("SHA-256: `\(checksum)`") && !sandbox.recorded("log").contains("Added by hand"))
     }
 
+    @Test(arguments: Tool.allCases, ["build", "publish"])
+    func `a source tag that moves during an update stops it`(tool: Tool, job: String) throws {
+        let result = try sandbox.updateAutomatically(beforeJob: { if $0 == job { try sandbox.moveSourceTag(tool) } })
+        try expectStopped(result)
+        #expect(result.output.contains("\(tool.name) source tag") && result.output.contains("does not name the expected commit"), "\(result)")
+        #expect(try sandbox.isBuilt == (job == "publish") && sandbox.draft().isEmpty && sandbox.releaseTag().isEmpty)
+    }
+
+    @Test(arguments: Tool.allCases)
+    func `a package built from other sources is not published`(tool: Tool) throws {
+        try sandbox.makeSourceTags()
+        let sources = try sandbox.sourceOptions()
+        // The package and the tag agree, but not with the sources to publish.
+        try sandbox.moveSourceTag(tool)
+        let prepared = try sandbox.update("prepare")
+        #expect(prepared.succeeded, "\(prepared)")
+        let result = try sandbox.run(["publish"] + sources)
+        try expectStopped(result)
+        #expect(result.output.contains("The folder's \(tool.name) was built from"), "\(result)")
+        #expect(try sandbox.draft().isEmpty && sandbox.releaseTag().isEmpty)
+    }
+
     @Test func `a commit that takes the pins with something else is not published`() throws {
         try sandbox.turnOn("commit-during-checks")
         let result = try sandbox.updateAutomatically()

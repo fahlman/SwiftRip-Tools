@@ -57,12 +57,13 @@ Package a rebuilt artifact set:
 swift run --package-path Scripts swiftrip-tools package
 ```
 
-Prepare a package set with its manifest, release notes, and source pins, then publish it:
+Prepare a package set with its manifest, release notes, and source pins:
 
 ```sh
 swift run --package-path Scripts swiftrip-tools prepare
-swift run --package-path Scripts swiftrip-tools publish
 ```
+
+[Publishing](README.md#publishing) in the README says how SwiftRip-Tools releases one.
 
 ## Earlier Releases
 
