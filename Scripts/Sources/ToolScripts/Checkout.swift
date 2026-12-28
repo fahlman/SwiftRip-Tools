@@ -12,9 +12,12 @@ extension Context {
         }
     }
 
-    /// Whatever makes this checkout differ from its commit.
+    /// Whatever makes this checkout differ from its commit: its files, or edits that are only
+    /// staged.
     func uncommittedChanges() throws -> String {
-        try withNewIndex(holding: "HEAD") { try $0.capture("git", ["status", "--porcelain", "--untracked-files=all"]) }
+        let files = try withNewIndex(holding: "HEAD") { try $0.capture("git", ["status", "--porcelain", "--untracked-files=all"]) }
+        let staged = try capture("git", ["diff", "--cached", "--name-status", "HEAD"])
+        return [files, staged.isEmpty ? "" : "Staged:\n\(staged)"].filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
     /// The tree of this commit, with these files as they are now.

@@ -95,7 +95,8 @@ struct PublishTests {
     // MARK: Before anything is published
 
     @Test(arguments: ["with an edited file", "with an edited file marked assume-unchanged", "with an edited file marked skip-worktree",
-                      "with a new file", "with a commit of its own", "whose state cannot be read", "behind the branch"])
+                      "with a new file", "with pins that are only staged", "with a commit of its own", "whose state cannot be read",
+                      "behind the branch"])
     func `only the branch's latest commit is ever published`(checkout: String) throws {
         switch checkout {
         case "with an edited file":
@@ -106,6 +107,11 @@ struct PublishTests {
             try place("Not committed", at: sandbox.work.appending(path: "README.md"))
         case "with a new file":
             try place("Not committed", at: sandbox.work.appending(path: "Notes/Added.md"))
+        case "with pins that are only staged":
+            let pins = sandbox.work.appending(path: "Manifest/sources.json"), original = try text(of: pins)
+            try place(original + "\n", at: pins)
+            try git("add", "Manifest/sources.json", in: sandbox.work)
+            try place(original, at: pins)
         case "whose state cannot be read":
             try sandbox.turnOn("fail-status")
         case "with a commit of its own":
@@ -114,10 +120,11 @@ struct PublishTests {
             let meanwhile = try git("commit-tree", "main^{tree}", "-p", "main", "-m", "Meanwhile", in: sandbox.origin)
             try git("update-ref", "refs/heads/main", meanwhile, in: sandbox.origin)
         }
-        let latest = try sandbox.head()
+        let latest = try sandbox.head(), staged = try git("write-tree", in: sandbox.work)
         let result = try sandbox.updateAutomatically()
         #expect(!result.succeeded && result.output.contains("Nothing was published"), "\(result)")
         #expect(try sandbox.head() == latest)
+        #expect(try git("write-tree", in: sandbox.work) == staged, "what was staged still is")
         #expect(try sandbox.requests.isEmpty && sandbox.sourceTag(.handbrake).isEmpty && !sandbox.isBuilt, "it is refused before anything else")
     }
 
