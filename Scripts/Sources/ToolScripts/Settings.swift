@@ -11,6 +11,8 @@ enum Settings {
     static let branch = "main"
     /// The app, which is notified of a new release.
     static let appRepository = "fahlman/SwiftRip"
+    /// The app's workflow that reads the notice.
+    static let appWorkflow = "consume-tool-update.yml"
 
     /// Where HandBrakeCLI looks for libdvdcss: inside the app, and never where upstream
     /// HandBrake looks.

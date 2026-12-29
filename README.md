@@ -114,7 +114,7 @@ Every release is published the same way, by hand or by the automatic update. The
 swift run --package-path Scripts swiftrip-tools publish
 ```
 
-It commits the new pins, publishes the release tagged at that commit, checks it, and then pushes the pins. It stops if the release or its tag already exists. Only the automatic update then notifies SwiftRip.
+It commits the new pins, publishes the release tagged at that commit, checks it, and then pushes the pins. It stops if the release or its tag already exists. Only the automatic update then notifies SwiftRip. If that fails, it prints the command that sends the notice again.
 
 ## Source and licenses
 
