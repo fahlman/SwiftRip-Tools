@@ -164,7 +164,7 @@ extension Context {
 
         `publish` commits both generated manifests and the library list, publishes the package
         release tagged at that commit, and pushes it to SwiftRip-Tools. The automatic update
-        then sends that revision to SwiftRip for its next release tag.
+        then tells SwiftRip, which opens a pull request that takes the package.
 
         """
     }

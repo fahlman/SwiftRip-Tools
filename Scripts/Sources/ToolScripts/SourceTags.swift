@@ -5,7 +5,7 @@ extension Context {
     /// repository could not be asked, which says nothing about the tag.
     func commit(ofTag tag: String, in repository: String) throws -> String? {
         let ref = "refs/tags/\(tag)"
-        let commits = commitsByRef(try sourceGit(["ls-remote", "--tags", repository, ref, "\(ref)^{}"]))
+        let commits = commitsByRef(try remoteGit(["ls-remote", "--tags", repository, ref, "\(ref)^{}"]))
         // For an annotated tag, Git also lists the commit it names, as ^{}.
         return commits["\(ref)^{}"] ?? commits[ref]
     }
@@ -31,8 +31,8 @@ extension Context {
     func checkOutPinnedSource(_ tool: Tool, _ source: PinnedSource, to folder: URL) throws {
         say("Checking out SwiftRip \(tool.name) source...")
         // A clone that fails removes its folder, so it can be tried again.
-        _ = try sourceGit(["clone", "--depth", "1", "--branch", Release.sourceTag(tool, source.version),
-                           repositories[tool].swiftRip, folder.path])
+        try remoteGit(["clone", "--depth", "1", "--branch", Release.sourceTag(tool, source.version),
+                       repositories[tool].swiftRip, folder.path])
         let found = try head(of: folder)
         guard found == source.commit else {
             throw ScriptError("The \(tool.name) source is at \(found), not at the pinned \(source.commit).")

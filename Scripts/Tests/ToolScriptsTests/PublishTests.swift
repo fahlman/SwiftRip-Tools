@@ -79,6 +79,15 @@ struct PublishTests {
         }
     }
 
+    @Test func `an update completes when every request fails the first time`() throws {
+        try sandbox.turnOn("fail-first")
+        let result = try sandbox.updateAutomatically()
+        #expect(result.succeeded, "\(result)")
+        #expect(try sandbox.draft() == "false" && sandbox.releaseTag() == sandbox.head())
+        #expect(sandbox.uploads == 2, "the first failed")
+        try expectNotice()
+    }
+
     @Test func `publishing by hand follows the same steps`() throws {
         let result = try sandbox.updateByHand()
         #expect(result.succeeded, "\(result)")
@@ -340,12 +349,16 @@ struct PublishTests {
         #expect(retry.succeeded && sandbox.isSwiftRipNotified, "\(retry)")
     }
 
-    @Test func `a draft left by a failed upload is kept and reported`() throws {
-        try sandbox.turnOn("fail-upload")
+    @Test(arguments: ["fail-upload", "lose-draft"])
+    func `a draft that could not be finished is kept and reported`(fault: String) throws {
+        try sandbox.turnOn(fault)
         try expectStopped(sandbox.updateAutomatically())
+        let uploads = sandbox.uploads
         let retry = try sandbox.updateAutomatically()
         try expectStopped(retry)
-        #expect(try sandbox.uploads == 1 && sandbox.draft() == "true" && sandbox.releaseTag().isEmpty)
+        #expect(sandbox.uploads == uploads, "the next run uploads nothing")
+        #expect(sandbox.requests.count { $0.contains("-F draft=true") } == 1, "a second draft is never made")
+        #expect(try sandbox.draft() == "true" && sandbox.releaseTag().isEmpty)
         #expect(retry.output.contains("delete the draft release") && retry.output.contains("Release ID 101"), "\(retry)")
     }
 
@@ -377,8 +390,9 @@ struct PublishTests {
         #expect(result.output.contains("This run created release ID 101"), "\(result)")
     }
 
-    @Test func `a publish whose response is lost is verified and completed`() throws {
-        try sandbox.turnOn("lose-response")
+    @Test(arguments: ["lose-upload", "lose-tag", "lose-response", "lose-push"])
+    func `a request whose answer is lost is recognized, and the update completes`(fault: String) throws {
+        try sandbox.turnOn(fault)
         let result = try sandbox.updateAutomatically()
         #expect(result.succeeded && sandbox.isSwiftRipNotified, "\(result)")
         #expect(try sandbox.releaseTag() == sandbox.head())
@@ -456,12 +470,5 @@ struct PublishTests {
         #expect(!result.succeeded && !sandbox.isSwiftRipNotified, "\(result)")
         #expect(try git("log", "-1", "--format=%s", "main", in: sandbox.origin) == "Raise the minimum macOS")
         #expect(try sandbox.draft() == "false" && !sandbox.releaseTag().isEmpty && sandbox.releaseTag() != sandbox.head())
-    }
-
-    @Test func `a branch push whose response is lost is recognized`() throws {
-        try sandbox.turnOn("lose-push")
-        let result = try sandbox.updateAutomatically()
-        #expect(result.succeeded && sandbox.isSwiftRipNotified, "\(result)")
-        #expect(try sandbox.releaseTag() == sandbox.head())
     }
 }

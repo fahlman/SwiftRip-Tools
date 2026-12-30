@@ -8,12 +8,10 @@ extension Context {
         try requireTools(["gh", "git"])
         let pinned = try pinnedSources()
 
-        let latest = try request {
-            try capture("gh", ["api", "repos/\(Settings.handBrakeRepository)/releases/latest", "--jq", ".tag_name"])
-        }
+        let latest = try gitHub(["repos/\(Settings.handBrakeRepository)/releases/latest", "--jq", ".tag_name"])
         let handbrake = try newest(.handbrake, among: [latest], pinned: pinned.handbrake.version)
 
-        let tags = try sourceGit(["ls-remote", "--tags", "--refs", repositories.libdvdcss.upstream])
+        let tags = try remoteGit(["ls-remote", "--tags", "--refs", repositories.libdvdcss.upstream])
             .split(separator: "\n").compactMap { $0.split(separator: "\t").last?.trimmingPrefix("refs/tags/") }
         let libdvdcss = try newest(.libdvdcss, among: tags.map(String.init), pinned: pinned.libdvdcss.version)
 

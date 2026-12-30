@@ -167,6 +167,9 @@ command here asks for every check on every commit.
   steps before it.
 - `Context` is the only way to run another program or to reach a source repository, so
   the tests can replace either. It carries a token in settings, never on a command line.
+- Reach GitHub's API with its `gitHub`, another repository with `remoteGit`, and a download
+  with `download`. Each repeats a request that failed, up to three times, so give it only
+  what is safe to repeat. The tests fail every request of an update once.
 - `Upstream Updates` runs the steps of an automatic update as jobs on separate runners,
   each with only the access it needs. The jobs that tag and publish don't build the
   tools, and publishing takes only the package and the list of the libraries in it from
@@ -213,8 +216,8 @@ This records locations and does not grant authority to install anything:
     runs. It never reads the workflow's state, so it publishes even while the workflow
     is disabled.
   - `swiftrip-tools notify-swiftrip`, run by hand: no switch here. It publishes
-    nothing in this repository, but it starts a release of SwiftRip unless SwiftRip's
-    own workflow is disabled.
+    nothing. SwiftRip then opens a pull request that takes the package, unless its own
+    workflow is disabled.
   - The zsh scripts these replaced, in a checkout of an older commit: no switch.
 - **Written hold.** Only Ryan's approval holds the commands without a switch.
   Never run one on the real repository, or make a release or its tag any other

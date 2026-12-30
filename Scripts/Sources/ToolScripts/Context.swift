@@ -61,16 +61,18 @@ extension Context {
     }
 
     /// Runs a tool and returns what it printed, without the line breaks at the end.
-    func capture(_ tool: String, _ arguments: [String], in directory: URL? = nil, allowing accepted: Set<Int32> = [0]) throws -> String {
-        var text = Substring(String(decoding: try captureData(tool, arguments, in: directory, allowing: accepted), as: UTF8.self))
+    func capture(_ tool: String, _ arguments: [String], in directory: URL? = nil, input: String? = nil,
+                 allowing accepted: Set<Int32> = [0]) throws -> String {
+        var text = Substring(String(decoding: try captureData(tool, arguments, in: directory, input: input, allowing: accepted), as: UTF8.self))
         while text.last == "\n" { text.removeLast() }
         return String(text)
     }
 
     /// Runs a tool and returns exactly what it printed.
-    func captureData(_ tool: String, _ arguments: [String], in directory: URL? = nil, allowing accepted: Set<Int32> = [0]) throws -> Data {
+    func captureData(_ tool: String, _ arguments: [String], in directory: URL? = nil, input: String? = nil,
+                     allowing accepted: Set<Int32> = [0]) throws -> Data {
         let pipe = Pipe()
-        let process = try start(tool, arguments, in: directory, input: nil, output: pipe)
+        let process = try start(tool, arguments, in: directory, input: input, output: pipe)
         let data = try pipe.fileHandleForReading.readToEnd() ?? Data()
         process.waitUntilExit()
         guard accepted.contains(process.terminationStatus) else {
@@ -131,9 +133,16 @@ extension Context {
         return try body()
     }
 
-    /// Runs a Git command that reaches a source repository, and returns what it printed. It
+    /// Makes a request of GitHub's API that is safe to repeat, and returns the answer.
+    @discardableResult
+    func gitHub(_ arguments: [String], input: String? = nil) throws -> String {
+        try request { try capture("gh", ["api"] + arguments, input: input) }
+    }
+
+    /// Runs a Git command that reaches another repository, and returns what it printed. It
     /// never waits for a password, or for a connection that stalled.
-    func sourceGit(_ arguments: [String]) throws -> String {
+    @discardableResult
+    func remoteGit(_ arguments: [String]) throws -> String {
         let patient = setting(["GIT_TERMINAL_PROMPT": "0"])
         return try request {
             try patient.capture("git", ["-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=20"] + arguments)

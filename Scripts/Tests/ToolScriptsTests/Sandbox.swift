@@ -363,12 +363,26 @@ if [[ "${3-}" == install ]]; then
 fi
 """
 
+/// Fails a request the first time it is made, before anything reaches the server.
+private let failFirst = """
+fail_first() {
+    [[ -f "$FAKE/fail-first" ]] || return 0
+    local request="$FAKE/seen/$(print -r -- "$*" | shasum | cut -c1-40)"
+    [[ -e "$request" ]] && return 0
+    mkdir -p "$FAKE/seen"
+    : > "$request"
+    exit 1
+}
+"""
+
 /// The real Git. It can make a push succeed on the server while reporting failure, make a
 /// status check fail, and make somebody else's file appear while tags are looked up. It can
 /// also commit the pins for somebody else, with an edit of theirs, while they are checked.
 private let fakeGit = """
 #!/bin/zsh
+\(failFirst)
 print -r -- "$*" >> "$FAKE/git-log"
+[[ " $* " == *" "(clone|fetch|ls-remote|push)" "* ]] && fail_first "$@"
 if [[ "$1" == push || "$*" == *" push "* ]]; then
     print -r -- "${GIT_CONFIG_KEY_0-} ${GIT_CONFIG_VALUE_0-}" >> "$FAKE/pushes"
 fi
@@ -389,7 +403,11 @@ if [[ -f "$FAKE/stage-during-checks" && "$*" == "diff --check"* ]]; then
 fi
 /usr/bin/git "$@"
 result=$?
-[[ -f "$FAKE/lose-push" && "$*" == "push origin "*":refs/heads/main" ]] && exit 1
+[[ -f "$FAKE/lose-push" && "$*" == *" push origin "*":refs/heads/main" ]] && exit 1
+if [[ -f "$FAKE/lose-tag" && "$*" == *" push origin "*":refs/tags/"* ]]; then
+    rm "$FAKE/lose-tag"
+    exit 1
+fi
 exit $result
 """
 
@@ -398,8 +416,10 @@ exit $result
 private let fakeGitHub = """
 #!/bin/zsh
 setopt null_glob
+\(failFirst)
 print -r -- "$*" >> "$FAKE/log"
 print -r -- "${GH_TOKEN-} ${@[1,4]}" >> "$FAKE/sign-ins"
+fail_first "$@"
 on() { [[ -f "$FAKE/$1" ]] }
 origin() { git --git-dir="$FAKE_ORIGIN" "$@" }
 add_release() {
@@ -465,6 +485,7 @@ case "$method $url" in
         add_release 101 "$tag" true
         on second-draft && add_release 202 "$tag" true
         on late-tag && origin tag "$tag" main
+        on lose-draft && exit 1
         print -r -- "101 https://uploads.test/releases/101/assets{?name,label}" ;;
     "POST https://uploads.test/"*)
         on fail-upload && exit 1
@@ -473,7 +494,11 @@ case "$method $url" in
         on wrong-digest && sha=0000
         on no-asset && exit 0
         id="${url#*/releases/}"
-        print -r -- "${url##*name=} sha256:$sha" > "$FAKE/releases/${id%%/*}/assets" ;;
+        # GitHub takes only one file of each name.
+        [[ -s "$FAKE/releases/${id%%/*}/assets" ]] && exit 1
+        print -r -- "${url##*name=} sha256:$sha" > "$FAKE/releases/${id%%/*}/assets"
+        on lose-upload && exit 1
+        exit 0 ;;
     "PATCH repos/fahlman/SwiftRip-Tools/releases/"*)
         on fail-publish && exit 1
         id="${url##*/}"

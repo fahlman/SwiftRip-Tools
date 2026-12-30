@@ -48,7 +48,8 @@ private let usage = """
           prepared from. Commits the pins, publishes the package as a release tagged at that
           commit, then pushes the pins. Does not notify SwiftRip.
       notify-swiftrip --release NAME
-          Tells SwiftRip about a published release, which starts a release of SwiftRip.
+          Tells SwiftRip about a published release. SwiftRip then opens a pull request that
+          takes its package.
 
     The Upstream Updates workflow runs check-updates, check-release, sync-sources, prepare,
     publish and notify-swiftrip, in that order. gh must be signed in for all of them but
