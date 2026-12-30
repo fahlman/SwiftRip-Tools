@@ -14,7 +14,7 @@ extension Sandbox {
         var values = ["secrets.SWIFTRIP_AUTOMATION_TOKEN": "automation-token", "github.token": "job-token"]
         var all = Outcome(status: 0, output: "")
 
-        let jobs = try #require(workflow.split(separator: "\njobs:\n").last).split(separator: #/\n(?=  [a-z-]+:\n)/#)
+        let jobs = try splitJobs(of: workflow)
         for job in jobs {
             let name = try #require(job.firstMatch(of: #/^  ([a-z-]+):/#)?.1)
             if let condition = job.firstMatch(of: #/\n    if: (needs\.\S+) == '(\w+)'/#), values[String(condition.1)] != String(condition.2) { continue }
@@ -55,4 +55,9 @@ extension Sandbox {
         }
         return all
     }
+}
+
+/// The jobs of a workflow's text. Each starts with its name.
+func splitJobs(of workflow: String) throws -> [Substring] {
+    try #require(workflow.split(separator: "\njobs:\n").last).split(separator: #/\n(?=  [a-z-]+:\n)/#)
 }
