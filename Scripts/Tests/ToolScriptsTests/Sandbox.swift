@@ -382,6 +382,11 @@ if [[ -f "$FAKE/commit-during-checks" && "$*" == "diff --check"* ]]; then
     print Meanwhile >> Scripts/select-xcode.zsh
     /usr/bin/git commit --quiet --all -m Meanwhile
 fi
+if [[ -f "$FAKE/stage-during-checks" && "$*" == "diff --check"* ]]; then
+    # Stages another version of the file named there, and leaves the file itself alone.
+    blob="$(print Meanwhile | /usr/bin/git hash-object -w --stdin)"
+    /usr/bin/git update-index --cacheinfo "100644,$blob,$(<"$FAKE/stage-during-checks")"
+fi
 /usr/bin/git "$@"
 result=$?
 [[ -f "$FAKE/lose-push" && "$*" == "push origin "*":refs/heads/main" ]] && exit 1
@@ -441,6 +446,9 @@ case "$method $url" in
         tag="$(git -C "${FAKE:h}/upstream/HandBrake" cat-file tag "${url##*/}")" || exit 1
         if on unverified; then verified=false; else verified=true; fi
         print -r -- "$verified $(sed -n 's/^tag //p' <<< "$tag")" ;;
+    "GET repos/fahlman/SwiftRip-Tools/environments/release")
+        on no-environment && exit 1
+        if on no-reviewer; then print 0; else print 1; fi ;;
     "GET graphql")
         git -C "${FAKE:h}/upstream/HandBrake" cat-file tag "${2#tag=}" > /dev/null || exit 1
         if on another-signer; then print someone-else; else print \(Settings.handBrakeSigner); fi ;;
