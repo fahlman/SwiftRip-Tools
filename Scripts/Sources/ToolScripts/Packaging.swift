@@ -35,6 +35,8 @@ extension Context {
 
         say("\nPackage contents:")
         try run("/usr/bin/tar", ["-tvzf", package.path])
+        say("\nTool SHA-256:")
+        for file in Tool.allCases.map(\.fileName) { try say("\(sha256(of: artifacts.appending(path: file)))  \(file)") }
         let checksum = try sha256(of: package)
         say("\nPackage SHA-256:\n\(checksum)  \(package.path)")
         return package

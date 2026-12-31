@@ -121,6 +121,9 @@ struct PrepareTests {
         // Each build recorded its source's commit, and any file that is not in it.
         let used = try "\(sandbox.sourceTag(tool))\n"
         #expect(sandbox.recorded("sources") == used + used)
+        // Each took its source's date for its own, so the date never makes two builds differ.
+        let date = try git("log", "-1", "--format=%ct", sandbox.sourceTag(tool), in: sandbox.swiftRip(tool))
+        #expect(!date.isEmpty && sandbox.recorded("build-dates") == "\(date)\n\(date)\n")
 
         // A copy where the build puts its own, with an edit that Git is told to skip.
         for copy in ["checkout", "linked worktree", "plain folder"] {

@@ -60,9 +60,11 @@ extension Context {
 
     /// Settings and libraries from the building Mac must not reach a tool. That includes the
     /// ones xcrun adds when it starts Swift, which would point both builds at /usr/local. A
-    /// build also has no use for a sign-in.
-    private var withoutLocalSettings: Context {
-        setting([
+    /// build also has no use for a sign-in. The date a build writes into its tool is its
+    /// source's, so that building the same source again gives the same tool.
+    private func buildContext(for source: URL) throws -> Context {
+        try setting([
+            "SOURCE_DATE_EPOCH": capture("git", ["-C", source.path, "log", "-1", "--format=%ct"]),
             "CPATH": nil, "LIBRARY_PATH": nil, "LD_LIBRARY_PATH": nil, "DYLD_LIBRARY_PATH": nil, "PKG_CONFIG_PATH": nil,
             "CFLAGS": nil, "CPPFLAGS": nil, "CXXFLAGS": nil, "LDFLAGS": nil, "SDKROOT": nil,
             "SWIFTRIP_AUTOMATION_TOKEN": nil, "GH_TOKEN": nil, "GITHUB_TOKEN": nil,
@@ -100,7 +102,7 @@ extension Context {
             endian = 'little'
 
             """, to: machine)
-        let builder = withoutLocalSettings
+        let builder = try buildContext(for: folders.source)
         try builder.run("meson", ["setup", folders.build.path, folders.source.path, "--prefix", folders.prefix.path,
                                   "--libdir", "lib", "--buildtype", "release", "--default-library", "shared", "--native-file", machine.path])
         try builder.run("ninja", ["-C", folders.build.path])
@@ -118,7 +120,7 @@ extension Context {
         try requireFile(patch, "SwiftRip patch in the HandBrake source")
         try requireAppLibraryPath(in: patch)
 
-        let builder = withoutLocalSettings.setting([
+        let builder = try buildContext(for: folders.source).setting([
             "MACOSX_DEPLOYMENT_TARGET": Settings.minimumMacOS,
             "PKG_CONFIG_LIBDIR": folders.build.appending(path: "contrib/lib/pkgconfig").path,
             "PATH": "/opt/homebrew/bin:/usr/local/bin:/opt/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
@@ -128,6 +130,9 @@ extension Context {
             "--disable-x265", "--disable-fdk-aac", "--disable-ffmpeg-aac", "--disable-ffmpeg-prores", "--disable-libdovi",
             "--arch", Settings.architecture, "--minver", Settings.minimumMacOS,
             "--build", folders.build.path, "--prefix", folders.prefix.path, "--launch", "--launch-jobs", "0",
+            // HandBrake compiles its shaders with -frecord-sources, which also records where the
+            // compiler is. macOS keeps that in a folder with a random name, so leave it out.
+            "LIBHB.METAL.c=-c $(4)",
         ], in: folders.source)
         return folders.build.appending(path: Tool.handbrake.fileName)
     }

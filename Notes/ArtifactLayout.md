@@ -29,7 +29,7 @@ SwiftRip.app/
 - SwiftRip release artifacts are built for Apple silicon (arm64) only.
 - SwiftRip.app must not rely on Homebrew, MacPorts, /usr/local/lib, /opt/local/lib, or user-installed HandBrake.
 - SwiftRip.app should consume artifacts produced by SwiftRip-Tools.
-- Tool artifacts should be reproducible.
+- Tool artifacts should be reproducible: the same sources, built in the same folder with the same Xcode and build tools, give the same files. HandBrakeCLI names the folder it was built in.
 - Large generated artifacts should not be committed directly to Git.
 - CI and clean checkouts should restore artifacts from the pinned package for the selected architecture under `Manifest/`.
 - The app and bundled tools must be signed together.
