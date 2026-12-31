@@ -23,6 +23,11 @@ struct ReleaseVersion: Comparable, CustomStringConvertible {
 struct PinnedSource {
     var version: ReleaseVersion
     var commit: String
+
+    /// True for a commit's full ID, which names that commit and nothing else.
+    static func isCommit(_ text: String) -> Bool {
+        text.count == 40 && text.allSatisfy { "0123456789abcdef".contains($0) }
+    }
 }
 
 /// The sources of both tools, as Manifest/sources.json records them.
@@ -55,7 +60,7 @@ struct ToolSources {
             guard let version = ReleaseVersion(written.version) else {
                 throw ScriptError("Invalid \(tool.name) version in \(file.path): \"\(written.version)\"")
             }
-            guard written.commit.count == 40, written.commit.allSatisfy({ "0123456789abcdef".contains($0) }) else {
+            guard PinnedSource.isCommit(written.commit) else {
                 throw ScriptError("Not a full \(tool.name) commit in \(file.path): \"\(written.commit)\"")
             }
             return PinnedSource(version: version, commit: written.commit)

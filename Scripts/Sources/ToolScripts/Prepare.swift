@@ -7,17 +7,16 @@ struct PreparedUpdate {
     var release: Release
 
     var manifest: URL { folder.appending(path: "Manifest/swiftrip-tools.json") }
-    var sources: URL { Self.sources(in: folder) }
+    var sources: URL { folder.appending(path: "Manifest/sources.json") }
     var package: URL { folder.appending(path: "Packages/\(release.packageFile)") }
     var releaseNotes: URL { folder.appending(path: "ReleaseNotes/\(release.name).md") }
     var libraryList: URL { folder.appending(path: "LIBRARY_LICENSES.md") }
     /// The commit whose scripts made the package.
     var toolsRevision: URL { folder.appending(path: "tools-revision.txt") }
-
-    static func sources(in folder: URL) -> URL { folder.appending(path: "Manifest/sources.json") }
 }
 
-/// A version to prepare. The commit is nil if nothing pins it yet.
+/// A version to prepare, and the commit its source tag must name. The commit is nil if
+/// nothing says yet which one that is.
 struct WantedSource {
     var version: ReleaseVersion
     var commit: String?
@@ -40,7 +39,7 @@ extension Context {
         say("SwiftRip-Tools prepare update")
         say("Output:  \(folder.path)")
         say("Release: \(release.name)")
-        let sources = ToolSources(handbrake: try resolve(.handbrake, handbrake), libdvdcss: try resolve(.libdvdcss, libdvdcss))
+        let sources = ToolSources(handbrake: try taggedSource(.handbrake, handbrake), libdvdcss: try taggedSource(.libdvdcss, libdvdcss))
 
         // Something may have made the folder during the lookups. Making it then fails, so
         // only a folder this run made is ever used.
@@ -75,9 +74,9 @@ extension Context {
         return update
     }
 
-    /// The commit that a version's SwiftRip source tag names, which must be the pinned one if
-    /// that version is pinned.
-    private func resolve(_ tool: Tool, _ wanted: WantedSource) throws -> PinnedSource {
+    /// The commit that a version's SwiftRip source tag names, which must be the wanted one if
+    /// that is known. A tag that has moved is an error.
+    private func taggedSource(_ tool: Tool, _ wanted: WantedSource) throws -> PinnedSource {
         let tag = Release.sourceTag(tool, wanted.version)
         let tagged: String?
         do {
@@ -88,8 +87,8 @@ extension Context {
         guard let found = tagged else {
             throw ScriptError("The \(tool.name) source tag does not exist: \(tag)\nMake it with sync-sources before preparing.")
         }
-        if let pinned = wanted.commit, pinned != found {
-            throw ScriptError("\(tool.name) source tag \(tag) does not match the pinned commit.\nPinned: \(pinned)\nTag:    \(found)")
+        if let expected = wanted.commit, expected != found {
+            throw ScriptError("\(tool.name) source tag \(tag) does not name the expected commit.\nExpected: \(expected)\nTag:      \(found)")
         }
         say("\(tool.name) \(wanted.version): \(tag) at \(found)")
         return PinnedSource(version: wanted.version, commit: found)
@@ -98,11 +97,11 @@ extension Context {
     /// Stops unless each of these sources is still what its SwiftRip source tag names.
     func requireSourceTags(of sources: ToolSources) throws {
         for tool in Tool.allCases {
-            _ = try resolve(tool, WantedSource(version: sources[tool].version, commit: sources[tool].commit))
+            _ = try taggedSource(tool, WantedSource(version: sources[tool].version, commit: sources[tool].commit))
         }
     }
 
-    private func releaseNotes(for sources: ToolSources, _ manifest: PackageManifest) -> String {
+    func releaseNotes(for sources: ToolSources, _ manifest: PackageManifest) -> String {
         """
         # HandBrake \(sources.handbrake.version) + libdvdcss \(sources.libdvdcss.version)
 
@@ -165,7 +164,7 @@ extension Context {
 
         `publish` commits both generated manifests and the library list, publishes the package
         release tagged at that commit, and pushes it to SwiftRip-Tools. The automatic update
-        runs it, then sends that revision to SwiftRip for its next release tag.
+        then sends that revision to SwiftRip for its next release tag.
 
         """
     }
