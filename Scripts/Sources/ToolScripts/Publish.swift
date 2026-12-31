@@ -24,6 +24,7 @@ struct Publisher {
     func requirePublishable() throws {
         try context.requireTools(["gh", "git"])
         _ = try requireLatestBranch()
+        try requireApproval()
         try requireUnpublishedRelease()
     }
 
@@ -36,6 +37,7 @@ struct Publisher {
         let start = try requireLatestBranch()
         let update = PreparedUpdate(folder: folder, release: release)
         let manifest = try check(update, builtFrom: sources, preparedFrom: start)
+        try requireApproval()
         try requireUnpublishedRelease()
         context.say("SwiftRip-Tools publish")
         context.say("Release: \(release.name)")
@@ -62,24 +64,20 @@ struct Publisher {
                 "commit-tree", pinned, "-p", start, "-m", "Update HandBrake \(release.handbrake) and libdvdcss \(release.libdvdcss)",
             ])
         }
-        // This moves the checkout to that commit, and fails if anything else has moved it.
-        guard (try? git("update-ref", "HEAD", revision, start)) != nil else {
-            throw ScriptError("Another commit was made in this checkout meanwhile. Nothing was published.")
-        }
-        try context.run("git", ["update-index", "--"] + pins)
+        try context.moveCheckout(from: start, to: revision)
 
         context.say("Creating a draft of release \(release.name)...")
-        guard let created = try? api("--method", "POST", releases, "-f", "tag_name=\(release.name)", "-f", "name=\(release.name)",
-                                     "-f", "body=\(context.releaseNotes(for: sources, manifest))", "-F", "draft=true",
-                                     "--jq", #""\(.id) \(.upload_url)""#).split(separator: " "), created.count == 2 else {
+        guard let created = try? createDraft(notes: context.releaseNotes(for: sources, manifest)).split(separator: " "),
+              created.count == 2 else {
             throw stopped("Could not create the draft release.")
         }
         let draft = String(created[0])
         draftID = draft
         let uploads = created[1].prefix { $0 != "{" }
-        guard (try? api("--method", "POST", "\(uploads)?name=\(release.packageFile)", "-H", "Content-Type: application/gzip",
-                        "--input", update.package.path)) != nil else {
-            throw stopped("Could not upload the package to the draft release.")
+        // GitHub refuses a second file of the same name, so a repeated upload replaces nothing.
+        if (try? api("--method", "POST", "\(uploads)?name=\(release.packageFile)", "-H", "Content-Type: application/gzip",
+                     "--input", update.package.path)) == nil {
+            context.warn("Uploading reported an error; checking the draft.")
         }
         guard holdsPackage("\(releases)/\(draft)", manifest, isDraft: true) else {
             throw stopped("The draft release does not hold the package the manifest pins.")
@@ -89,9 +87,9 @@ struct Publisher {
             throw stopped("Another release also uses the tag name \(release.name).")
         }
 
-        // Creating the tag fails if someone else already has, and GitHub would otherwise
-        // publish at their commit.
-        guard (try? git("push", "origin", "\(revision):refs/tags/\(release.name)")) != nil else {
+        // Creating the tag fails if it is already at another commit, where GitHub would
+        // otherwise publish.
+        guard (try? context.remoteGit(["push", "origin", "\(revision):refs/tags/\(release.name)"])) != nil else {
             throw stopped("Could not create tag \(release.name) at \(revision).")
         }
         context.say("Publishing SwiftRip-Tools release \(release.name) at \(revision)...")
@@ -106,7 +104,7 @@ struct Publisher {
 
         // Anything else that reached the branch could change what these pins mean, so it is
         // reconciled by hand. A push whose response was lost has already landed.
-        if (try? git("push", "origin", "\(revision):refs/heads/\(Settings.branch)")) == nil,
+        if (try? context.remoteGit(["push", "origin", "\(revision):refs/heads/\(Settings.branch)"])) == nil,
            (try? remoteCommit("refs/heads/\(Settings.branch)")) != revision {
             throw stopped("The release is published, but \(Settings.branch) did not take its pins.")
         }
@@ -182,6 +180,19 @@ struct Publisher {
         return revision
     }
 
+    /// A job that names an environment waits only if the environment has a reviewer. GitHub
+    /// makes one that is missing, without any, so the name alone holds nothing.
+    private func requireApproval() throws {
+        let environment = "repos/\(Settings.repository)/environments/\(Settings.releaseEnvironment)"
+        let rules = #"[.protection_rules[] | select(.type == "required_reviewers") | .reviewers[]] | length"#
+        guard let answer = try? api(environment, "--jq", rules), let reviewers = Int(answer), reviewers > 0 else {
+            throw ScriptError("""
+                The \(Settings.releaseEnvironment) environment is not confirmed to need a reviewer's approval.
+                Nothing was published. See Releases in REPO_AGENTS.md.
+                """)
+        }
+    }
+
     private func requireUnpublishedRelease() throws {
         guard let records = try? existingReleases() else { throw stopped("Could not look up release \(release.name).") }
         let tagged: String?
@@ -198,9 +209,18 @@ struct Publisher {
     // MARK: - Asking GitHub
 
     @discardableResult
-    private func api(_ arguments: String...) throws -> String { try context.capture("gh", ["api"] + arguments) }
+    private func api(_ arguments: String...) throws -> String { try context.gitHub(arguments) }
 
-    private func git(_ arguments: String...) throws { try context.run("git", arguments) }
+    /// Creates the draft, and returns its ID and the address for its files. This is the one
+    /// request here that would do harm if it were just repeated, because a try whose answer was
+    /// lost may have made a draft. So it is made only while GitHub lists none.
+    private func createDraft(notes: String) throws -> String {
+        try context.request {
+            guard try existingReleases().isEmpty else { throw ScriptError("GitHub already lists release \(release.name).") }
+            return try context.capture("gh", ["api", "--method", "POST", releases, "-f", "tag_name=\(release.name)", "-f", "name=\(release.name)",
+                                              "-f", "body=\(notes)", "-F", "draft=true", "--jq", #""\(.id) \(.upload_url)""#])
+        }
+    }
 
     private struct Record {
         var id: String
@@ -231,7 +251,7 @@ struct Publisher {
 
     /// The commit a ref names in this repository on GitHub, or nil if it does not exist.
     private func remoteCommit(_ ref: String) throws -> String? {
-        context.commitsByRef(try context.capture("git", ["ls-remote", "origin", ref]))[ref]
+        context.commitsByRef(try context.remoteGit(["ls-remote", "origin", ref]))[ref]
     }
 
     // MARK: - Stopping

@@ -167,6 +167,9 @@ command here asks for every check on every commit.
   steps before it.
 - `Context` is the only way to run another program or to reach a source repository, so
   the tests can replace either. It carries a token in settings, never on a command line.
+- Reach GitHub's API with its `gitHub`, another repository with `remoteGit`, and a download
+  with `download`. Each repeats a request that failed, up to three times, so give it only
+  what is safe to repeat. The tests fail every request of an update once.
 - `Upstream Updates` runs the steps of an automatic update as jobs on separate runners,
   each with only the access it needs. The jobs that tag and publish don't build the
   tools, and publishing takes only the package and the list of the libraries in it from
@@ -203,21 +206,30 @@ This records locations and does not grant authority to install anything:
 - Every release needs Ryan's approval, and that binds even where no switch works.
   No release process is recorded as approved.
 - Paths that can publish, and what holds each (full map: #22):
-  - `Upstream Updates`, by schedule, by hand, or as a rerun: only the workflow's
-    disabled state, set with `gh workflow disable upstream-updates.yml`. The job
-    reads no switch of its own. Nobody has tested whether that state also stops
-    a rerun, or a start by hand on an older branch or tag, and both run their own
-    older copy of the workflow. Don't rely on it alone.
+  - `Upstream Updates`, by schedule, by hand, or as a rerun: the workflow's
+    disabled state, set with `gh workflow disable upstream-updates.yml`, and the
+    `release` environment, where its publish job waits for approval. Nobody has
+    tested whether the disabled state also stops a rerun, or a start by hand on an
+    older branch or tag. Both run their own older copy of the workflow, which may
+    not wait. Don't rely on either alone.
   - `swiftrip-tools publish`, run by hand: no switch. This is the command the workflow
     runs. It never reads the workflow's state, so it publishes even while the workflow
     is disabled.
   - `swiftrip-tools notify-swiftrip`, run by hand: no switch here. It publishes
-    nothing in this repository, but it starts a release of SwiftRip unless SwiftRip's
-    own workflow is disabled.
+    nothing. SwiftRip then opens a pull request that takes the package, unless its own
+    workflow is disabled.
   - The zsh scripts these replaced, in a checkout of an older commit: no switch.
 - **Written hold.** Only Ryan's approval holds the commands without a switch.
   Never run one on the real repository, or make a release or its tag any other
   way, before he approves that release. The tests run them with fakes and are safe.
+- **Approving a waiting update.** Only Ryan approves or rejects one, on the run's page
+  on GitHub. An agent never does, with any tool, even though it uses his account. By
+  then the source tags are made and the tools are built, but nothing is published. Don't
+  merge into `main` while one waits: publishing would stop, and the update would have to
+  run again. A rejected run counts as failed and is recorded like any other failure.
+- `check-release` and `publish` stop unless the `release` environment has a required
+  reviewer, because a job doesn't wait for one without. Only Ryan changes that
+  environment. `gh api repos/fahlman/SwiftRip-Tools/environments/release` shows its rules.
 - `swiftrip-tools sync-sources` publishes no release, but without
   `--dry-run` it pushes source tags to the two forks. It needs the same approval.
 - `Upstream Updates` can create source tags, build packages,

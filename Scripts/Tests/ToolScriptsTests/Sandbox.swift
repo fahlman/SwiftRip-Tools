@@ -363,12 +363,26 @@ if [[ "${3-}" == install ]]; then
 fi
 """
 
+/// Fails a request the first time it is made, before anything reaches the server.
+private let failFirst = """
+fail_first() {
+    [[ -f "$FAKE/fail-first" ]] || return 0
+    local request="$FAKE/seen/$(print -r -- "$*" | shasum | cut -c1-40)"
+    [[ -e "$request" ]] && return 0
+    mkdir -p "$FAKE/seen"
+    : > "$request"
+    exit 1
+}
+"""
+
 /// The real Git. It can make a push succeed on the server while reporting failure, make a
 /// status check fail, and make somebody else's file appear while tags are looked up. It can
 /// also commit the pins for somebody else, with an edit of theirs, while they are checked.
 private let fakeGit = """
 #!/bin/zsh
+\(failFirst)
 print -r -- "$*" >> "$FAKE/git-log"
+[[ " $* " == *" "(clone|fetch|ls-remote|push)" "* ]] && fail_first "$@"
 if [[ "$1" == push || "$*" == *" push "* ]]; then
     print -r -- "${GIT_CONFIG_KEY_0-} ${GIT_CONFIG_VALUE_0-}" >> "$FAKE/pushes"
 fi
@@ -382,9 +396,18 @@ if [[ -f "$FAKE/commit-during-checks" && "$*" == "diff --check"* ]]; then
     print Meanwhile >> Scripts/select-xcode.zsh
     /usr/bin/git commit --quiet --all -m Meanwhile
 fi
+if [[ -f "$FAKE/stage-during-checks" && "$*" == "diff --check"* ]]; then
+    # Stages another version of the file named there, and leaves the file itself alone.
+    blob="$(print Meanwhile | /usr/bin/git hash-object -w --stdin)"
+    /usr/bin/git update-index --cacheinfo "100644,$blob,$(<"$FAKE/stage-during-checks")"
+fi
 /usr/bin/git "$@"
 result=$?
-[[ -f "$FAKE/lose-push" && "$*" == "push origin "*":refs/heads/main" ]] && exit 1
+[[ -f "$FAKE/lose-push" && "$*" == *" push origin "*":refs/heads/main" ]] && exit 1
+if [[ -f "$FAKE/lose-tag" && "$*" == *" push origin "*":refs/tags/"* ]]; then
+    rm "$FAKE/lose-tag"
+    exit 1
+fi
 exit $result
 """
 
@@ -393,8 +416,10 @@ exit $result
 private let fakeGitHub = """
 #!/bin/zsh
 setopt null_glob
+\(failFirst)
 print -r -- "$*" >> "$FAKE/log"
 print -r -- "${GH_TOKEN-} ${@[1,4]}" >> "$FAKE/sign-ins"
+fail_first "$@"
 on() { [[ -f "$FAKE/$1" ]] }
 origin() { git --git-dir="$FAKE_ORIGIN" "$@" }
 add_release() {
@@ -441,6 +466,9 @@ case "$method $url" in
         tag="$(git -C "${FAKE:h}/upstream/HandBrake" cat-file tag "${url##*/}")" || exit 1
         if on unverified; then verified=false; else verified=true; fi
         print -r -- "$verified $(sed -n 's/^tag //p' <<< "$tag")" ;;
+    "GET repos/fahlman/SwiftRip-Tools/environments/release")
+        on no-environment && exit 1
+        if on no-reviewer; then print 0; else print 1; fi ;;
     "GET graphql")
         git -C "${FAKE:h}/upstream/HandBrake" cat-file tag "${2#tag=}" > /dev/null || exit 1
         if on another-signer; then print someone-else; else print \(Settings.handBrakeSigner); fi ;;
@@ -457,6 +485,7 @@ case "$method $url" in
         add_release 101 "$tag" true
         on second-draft && add_release 202 "$tag" true
         on late-tag && origin tag "$tag" main
+        on lose-draft && exit 1
         print -r -- "101 https://uploads.test/releases/101/assets{?name,label}" ;;
     "POST https://uploads.test/"*)
         on fail-upload && exit 1
@@ -465,7 +494,11 @@ case "$method $url" in
         on wrong-digest && sha=0000
         on no-asset && exit 0
         id="${url#*/releases/}"
-        print -r -- "${url##*name=} sha256:$sha" > "$FAKE/releases/${id%%/*}/assets" ;;
+        # GitHub takes only one file of each name.
+        [[ -s "$FAKE/releases/${id%%/*}/assets" ]] && exit 1
+        print -r -- "${url##*name=} sha256:$sha" > "$FAKE/releases/${id%%/*}/assets"
+        on lose-upload && exit 1
+        exit 0 ;;
     "PATCH repos/fahlman/SwiftRip-Tools/releases/"*)
         on fail-publish && exit 1
         id="${url##*/}"

@@ -79,6 +79,15 @@ struct PublishTests {
         }
     }
 
+    @Test func `an update completes when every request fails the first time`() throws {
+        try sandbox.turnOn("fail-first")
+        let result = try sandbox.updateAutomatically()
+        #expect(result.succeeded, "\(result)")
+        #expect(try sandbox.draft() == "false" && sandbox.releaseTag() == sandbox.head())
+        #expect(sandbox.uploads == 2, "the first failed")
+        try expectNotice()
+    }
+
     @Test func `publishing by hand follows the same steps`() throws {
         let result = try sandbox.updateByHand()
         #expect(result.succeeded, "\(result)")
@@ -103,8 +112,34 @@ struct PublishTests {
 
     // MARK: Before anything is published
 
+    @Test func `an automatic update waits for approval once it is built`() throws {
+        let result = try sandbox.updateAutomatically(isApproved: false)
+        #expect(result.succeeded && sandbox.isBuilt, "\(result)")
+        #expect(try sandbox.draft().isEmpty && sandbox.releaseTag().isEmpty && sandbox.head() == head)
+        #expect(!sandbox.isSwiftRipNotified)
+    }
+
+    @Test(arguments: ["no-environment", "no-reviewer"])
+    func `nothing is tagged, built or published unless releases need approval`(fault: String) throws {
+        try sandbox.turnOn(fault)
+        let result = try sandbox.updateAutomatically()
+        try expectStopped(result)
+        #expect(try sandbox.sourceTag(.handbrake).isEmpty && !sandbox.isBuilt && sandbox.draft().isEmpty, "\(result)")
+    }
+
+    @Test func `publishing checks again that releases need approval`() throws {
+        try sandbox.makeSourceTags()
+        let prepared = try sandbox.update("prepare")
+        #expect(prepared.succeeded, "\(prepared)")
+        try sandbox.turnOn("no-reviewer")
+        let result = try sandbox.update("publish")
+        try expectStopped(result)
+        #expect(try result.output.contains("reviewer's approval") && sandbox.draft().isEmpty && sandbox.releaseTag().isEmpty)
+    }
+
     @Test(arguments: ["with an edited file", "with an edited file marked assume-unchanged", "with an edited file marked skip-worktree",
-                      "with a new file", "with a commit of its own", "whose state cannot be read", "behind the branch"])
+                      "with a new file", "with pins that are only staged", "with a commit of its own", "whose state cannot be read",
+                      "behind the branch"])
     func `only the branch's latest commit is ever published`(checkout: String) throws {
         switch checkout {
         case "with an edited file":
@@ -115,6 +150,11 @@ struct PublishTests {
             try place("Not committed", at: sandbox.work.appending(path: "README.md"))
         case "with a new file":
             try place("Not committed", at: sandbox.work.appending(path: "Notes/Added.md"))
+        case "with pins that are only staged":
+            let pins = sandbox.work.appending(path: "Manifest/sources.json"), original = try text(of: pins)
+            try place(original + "\n", at: pins)
+            try git("add", "Manifest/sources.json", in: sandbox.work)
+            try place(original, at: pins)
         case "whose state cannot be read":
             try sandbox.turnOn("fail-status")
         case "with a commit of its own":
@@ -123,10 +163,11 @@ struct PublishTests {
             let meanwhile = try git("commit-tree", "main^{tree}", "-p", "main", "-m", "Meanwhile", in: sandbox.origin)
             try git("update-ref", "refs/heads/main", meanwhile, in: sandbox.origin)
         }
-        let latest = try sandbox.head()
+        let latest = try sandbox.head(), staged = try git("write-tree", in: sandbox.work)
         let result = try sandbox.updateByHand()
         #expect(!result.succeeded && result.output.contains("Nothing was published"), "\(result)")
         #expect(try sandbox.head() == latest)
+        #expect(try git("write-tree", in: sandbox.work) == staged, "what was staged still is")
         #expect(try sandbox.requests.isEmpty && sandbox.sourceTag(.handbrake).isEmpty && !sandbox.isBuilt, "it is refused before anything else")
     }
 
@@ -202,6 +243,30 @@ struct PublishTests {
         try expectStopped(result)
         #expect(sandbox.isBuilt && result.output.contains("Nothing was published"), "\(result)")
         #expect(try sandbox.uploads == 0 && sandbox.draft().isEmpty && sandbox.releaseTag().isEmpty)
+    }
+
+    @Test(arguments: ["Manifest/swiftrip-tools.json", "Manifest/sources.json", "LIBRARY_LICENSES.md"])
+    func `a pin that is staged while publishing stays staged, and nothing is published`(pin: String) throws {
+        try place(pin, at: sandbox.fake.appending(path: "stage-during-checks"))
+        let result = try sandbox.updateByHand()
+        try expectStopped(result)
+        #expect(sandbox.isBuilt && result.output.contains("Nothing was published"), "\(result)")
+        #expect(try git("show", ":\(pin)", in: sandbox.work) == "Meanwhile")
+        #expect(try git("diff", "--cached", "--name-only", head, in: sandbox.work) == pin)
+        #expect(try git("rev-parse", "HEAD", in: sandbox.work) == head, "no commit is left in the checkout")
+        #expect(try sandbox.uploads == 0 && sandbox.draft().isEmpty && sandbox.releaseTag().isEmpty)
+    }
+
+    @Test func `anything else that is staged while publishing stays staged, and out of the release`() throws {
+        try place("README.md", at: sandbox.fake.appending(path: "stage-during-checks"))
+        let result = try sandbox.updateByHand()
+        #expect(result.succeeded, "\(result)")
+        let tagged = try sandbox.releaseTag()
+        #expect(try git("show", ":README.md", in: sandbox.work) == "Meanwhile")
+        #expect(try git("diff", "--cached", "--name-only", tagged, in: sandbox.work) == "README.md")
+        #expect(try git("rev-parse", "HEAD", in: sandbox.work) == tagged)
+        #expect(try git("diff", "--name-only", head, tagged, in: sandbox.origin)
+                == "LIBRARY_LICENSES.md\nManifest/sources.json\nManifest/swiftrip-tools.json")
     }
 
     @Test func `a longer ref that ends like the branch or tag is not mistaken for it`() throws {
@@ -284,12 +349,16 @@ struct PublishTests {
         #expect(retry.succeeded && sandbox.isSwiftRipNotified, "\(retry)")
     }
 
-    @Test func `a draft left by a failed upload is kept and reported`() throws {
-        try sandbox.turnOn("fail-upload")
+    @Test(arguments: ["fail-upload", "lose-draft"])
+    func `a draft that could not be finished is kept and reported`(fault: String) throws {
+        try sandbox.turnOn(fault)
         try expectStopped(sandbox.updateAutomatically())
+        let uploads = sandbox.uploads
         let retry = try sandbox.updateAutomatically()
         try expectStopped(retry)
-        #expect(try sandbox.uploads == 1 && sandbox.draft() == "true" && sandbox.releaseTag().isEmpty)
+        #expect(sandbox.uploads == uploads, "the next run uploads nothing")
+        #expect(sandbox.requests.count { $0.contains("-F draft=true") } == 1, "a second draft is never made")
+        #expect(try sandbox.draft() == "true" && sandbox.releaseTag().isEmpty)
         #expect(retry.output.contains("delete the draft release") && retry.output.contains("Release ID 101"), "\(retry)")
     }
 
@@ -321,8 +390,9 @@ struct PublishTests {
         #expect(result.output.contains("This run created release ID 101"), "\(result)")
     }
 
-    @Test func `a publish whose response is lost is verified and completed`() throws {
-        try sandbox.turnOn("lose-response")
+    @Test(arguments: ["lose-upload", "lose-tag", "lose-response", "lose-push"])
+    func `a request whose answer is lost is recognized, and the update completes`(fault: String) throws {
+        try sandbox.turnOn(fault)
         let result = try sandbox.updateAutomatically()
         #expect(result.succeeded && sandbox.isSwiftRipNotified, "\(result)")
         #expect(try sandbox.releaseTag() == sandbox.head())
@@ -400,12 +470,5 @@ struct PublishTests {
         #expect(!result.succeeded && !sandbox.isSwiftRipNotified, "\(result)")
         #expect(try git("log", "-1", "--format=%s", "main", in: sandbox.origin) == "Raise the minimum macOS")
         #expect(try sandbox.draft() == "false" && !sandbox.releaseTag().isEmpty && sandbox.releaseTag() != sandbox.head())
-    }
-
-    @Test func `a branch push whose response is lost is recognized`() throws {
-        try sandbox.turnOn("lose-push")
-        let result = try sandbox.updateAutomatically()
-        #expect(result.succeeded && sandbox.isSwiftRipNotified, "\(result)")
-        #expect(try sandbox.releaseTag() == sandbox.head())
     }
 }

@@ -1,18 +1,18 @@
 import Foundation
 
 extension Context {
-    /// Tells SwiftRip about a published release, so that it makes a release of its own.
-    /// SwiftRip stops if it already uses the package, so telling it twice does no harm.
+    /// Tells SwiftRip about a published release, so that it opens a pull request that takes
+    /// the package. It proposes a package only once, so telling it twice does no harm.
     func notifySwiftRip(of name: String) throws {
         say("Telling SwiftRip about release \(name)...")
         do {
             let notice = try updateNotice(of: name)
             // GitHub accepts the message even when this workflow, which reads it, is off.
-            let state = try capture("gh", ["api", "repos/\(Settings.appRepository)/actions/workflows/\(Settings.appWorkflow)", "--jq", ".state"])
+            let state = try gitHub(["repos/\(Settings.appRepository)/actions/workflows/\(Settings.appWorkflow)", "--jq", ".state"])
             guard state == "active" else {
                 throw ScriptError("SwiftRip would ignore the message: its workflow \(Settings.appWorkflow) is off (\(state)).")
             }
-            try run("gh", ["api", "--method", "POST", "repos/\(Settings.appRepository)/dispatches", "--input", "-"], input: notice.json())
+            try gitHub(["--method", "POST", "repos/\(Settings.appRepository)/dispatches", "--input", "-"], input: notice.json())
         } catch {
             throw ScriptError("""
                 \(error)
@@ -27,11 +27,11 @@ extension Context {
     /// name too: these scripts would name a package after today's minimum macOS.
     private func updateNotice(of name: String) throws -> UpdateNotice {
         // GitHub finds no draft at this address.
-        guard (try? capture("gh", ["api", "repos/\(Settings.repository)/releases/tags/\(name)", "--jq", ".draft"])) == "false",
+        guard (try? gitHub(["repos/\(Settings.repository)/releases/tags/\(name)", "--jq", ".draft"])) == "false",
               let revision = try commit(ofTag: name, in: "origin") else {
             throw ScriptError("Could not confirm that release \(name) is published.")
         }
-        _ = try sourceGit(["fetch", "--quiet", "--no-tags", "origin", "refs/tags/\(name)"])
+        try remoteGit(["fetch", "--quiet", "--no-tags", "origin", "refs/tags/\(name)"])
         let (manifest, sources) = try withTemporaryFolder { folder in
             let manifestFile = folder.appending(path: "swiftrip-tools.json"), sourcesFile = folder.appending(path: "sources.json")
             try write(capture("git", ["show", "\(revision):Manifest/swiftrip-tools.json"]), to: manifestFile)

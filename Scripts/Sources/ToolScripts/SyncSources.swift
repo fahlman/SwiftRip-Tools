@@ -41,7 +41,7 @@ extension Context {
         let made = try head(of: folder)
 
         if let existing {
-            _ = try sourceGit(["-C", folder.path, "fetch", "--quiet", "--no-tags", ours, "refs/tags/\(tag)"])
+            try remoteGit(["-C", folder.path, "fetch", "--quiet", "--no-tags", ours, "refs/tags/\(tag)"])
             // SwiftRip's commit on HandBrake has its own date, so what it holds is compared.
             func contents(_ commit: String) throws -> String {
                 try capture("git", ["-C", folder.path, "rev-parse", "\(commit)^{tree}", "\(commit)^@"])
@@ -60,7 +60,7 @@ extension Context {
 
         if let token {
             // Pushing the same commit to the same tag again changes nothing.
-            _ = try signedIn(with: token).sourceGit(["-C", folder.path, "push", "--quiet", ours, "HEAD:refs/tags/\(tag)"])
+            try signedIn(with: token).remoteGit(["-C", folder.path, "push", "--quiet", ours, "HEAD:refs/tags/\(tag)"])
         } else {
             say("Not pushed: \(tag)")
         }
@@ -82,7 +82,7 @@ extension Context {
     /// repository that lacks the older commits refuses a push from a shallow copy.
     private func checkOut(_ tag: String, at expected: String, from repository: String, to folder: URL) throws {
         try run("git", ["init", "--quiet", folder.path])
-        _ = try sourceGit(["-C", folder.path, "fetch", "--quiet", "--no-tags", repository, "refs/tags/\(tag)"])
+        try remoteGit(["-C", folder.path, "fetch", "--quiet", "--no-tags", repository, "refs/tags/\(tag)"])
         try run("git", ["-C", folder.path, "checkout", "--quiet", "--detach", "FETCH_HEAD"])
         let found = try head(of: folder)
         guard found == expected else {
@@ -97,20 +97,16 @@ extension Context {
     /// GitHub.
     private func requireHandBrakeSignature(on tag: String, in folder: URL) throws {
         let fetched = try capture("git", ["-C", folder.path, "rev-parse", "FETCH_HEAD"])
-        let answer = try? request {
-            try capture("gh", ["api", "repos/\(Settings.handBrakeRepository)/git/tags/\(fetched)", "--jq", #""\(.verification.verified) \(.tag)""#])
-        }
+        let answer = try? gitHub(["repos/\(Settings.handBrakeRepository)/git/tags/\(fetched)", "--jq", #""\(.verification.verified) \(.tag)""#])
         guard answer == "true \(tag)" else {
             throw ScriptError("GitHub did not confirm HandBrake's signature on its tag \(tag) (\(fetched)). No source tag was made.")
         }
         let repository = Settings.handBrakeRepository.split(separator: "/")
-        let signer = try? request {
-            try capture("gh", ["api", "graphql", "-f", "tag=\(fetched)", "-f", """
-                query=query($tag: GitObjectID!) {
-                  repository(owner: "\(repository[0])", name: "\(repository[1])") { object(oid: $tag) { ... on Tag { tagger { user { login } } } } }
-                }
-                """, "--jq", ".data.repository.object.tagger.user.login"])
-        }
+        let signer = try? gitHub(["graphql", "-f", "tag=\(fetched)", "-f", """
+            query=query($tag: GitObjectID!) {
+              repository(owner: "\(repository[0])", name: "\(repository[1])") { object(oid: $tag) { ... on Tag { tagger { user { login } } } } }
+            }
+            """, "--jq", ".data.repository.object.tagger.user.login"])
         guard signer == Settings.handBrakeSigner else {
             throw ScriptError("""
                 The signature on HandBrake's tag \(tag) (\(fetched)) is not confirmed as \(Settings.handBrakeSigner)'s. No source tag was made.

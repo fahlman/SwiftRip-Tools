@@ -29,8 +29,9 @@ private let usage = """
           tag does not name the commit given, or the pinned one. Publishes nothing.
       check-release --handbrake-version VERSION --libdvdcss-version VERSION
           Stops unless a release of these versions could be published from this checkout: it
-          must be the latest main, with no such release, draft or tag. Changes nothing. Only
-          someone who may write to this repository can see its drafts.
+          must be the latest main, with no such release, draft or tag, and releases must need
+          a reviewer's approval. Changes nothing. Only someone who may write to this repository
+          can see its drafts.
 
     Commands that change GitHub. Each needs its own approval first; see Releases in REPO_AGENTS.md:
       sync-sources --handbrake-version VERSION --libdvdcss-version VERSION [--dry-run]
@@ -47,7 +48,8 @@ private let usage = """
           prepared from. Commits the pins, publishes the package as a release tagged at that
           commit, then pushes the pins. Does not notify SwiftRip.
       notify-swiftrip --release NAME
-          Tells SwiftRip about a published release, which starts a release of SwiftRip.
+          Tells SwiftRip about a published release. SwiftRip then opens a pull request that
+          takes its package.
 
     The Upstream Updates workflow runs check-updates, check-release, sync-sources, prepare,
     publish and notify-swiftrip, in that order. gh must be signed in for all of them but
