@@ -441,6 +441,9 @@ case "$method $url" in
         tag="$(git -C "${FAKE:h}/upstream/HandBrake" cat-file tag "${url##*/}")" || exit 1
         if on unverified; then verified=false; else verified=true; fi
         print -r -- "$verified $(sed -n 's/^tag //p' <<< "$tag")" ;;
+    "GET repos/fahlman/SwiftRip-Tools/environments/release")
+        on no-environment && exit 1
+        if on no-reviewer; then print 0; else print 1; fi ;;
     "GET graphql")
         git -C "${FAKE:h}/upstream/HandBrake" cat-file tag "${2#tag=}" > /dev/null || exit 1
         if on another-signer; then print someone-else; else print \(Settings.handBrakeSigner); fi ;;

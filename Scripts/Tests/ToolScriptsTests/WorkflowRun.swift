@@ -5,9 +5,11 @@ import Testing
 extension Sandbox {
     /// Does what the Upstream Updates workflow does, by reading it. Every job starts from a new
     /// checkout of the commit the run started at, and runs this package's commands with just
-    /// the settings and results that the workflow gives each. It stops at the first failure.
-    /// `beforeJob` is called with the name of each job, right before it starts.
-    func updateAutomatically(adding settings: [String: String] = [:], beforeJob: (String) throws -> Void = { _ in }) throws -> Outcome {
+    /// the settings and results that the workflow gives each. It stops at the first failure,
+    /// and at a job that waits for an approval it doesn't get. `beforeJob` is called with the
+    /// name of each job, right before it starts.
+    func updateAutomatically(adding settings: [String: String] = [:], isApproved: Bool = true,
+                             beforeJob: (String) throws -> Void = { _ in }) throws -> Outcome {
         let workflow = try text(of: repositoryRoot.appending(path: ".github/workflows/upstream-updates.yml"))
         let start = try head(), artifact = root.appending(path: "artifact-\(UUID().uuidString)")
         // What the workflow's expressions mean.
@@ -18,6 +20,7 @@ extension Sandbox {
         for job in jobs {
             let name = try #require(job.firstMatch(of: #/^  ([a-z-]+):/#)?.1)
             if let condition = job.firstMatch(of: #/\n    if: (needs\.\S+) == '(\w+)'/#), values[String(condition.1)] != String(condition.2) { continue }
+            if job.contains("\n    environment: \(Settings.releaseEnvironment)\n"), !isApproved { return all }
             try beforeJob(String(name))
             let checkout = try freshCheckout()
             try git("reset", "--quiet", "--hard", start, in: checkout)
